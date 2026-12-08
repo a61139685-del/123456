@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121123">
+  <title>下載 Face Quest 離線版</title>
+  <link rel="icon" href="./assets/icon.png">
+  <link rel="stylesheet" href="./style.css">
+  <style>
+    .download-shell { min-height: 100dvh; display: grid; place-items: center; padding: 22px; }
+    .download-card { max-width: 495px; width: 100%; padding: 25px; }
+    .download-card .dialog-actions { justify-content: center; }
+    .download-card .download-help { margin-top: 17px; color: #bfb1d8; font-size: 12px; }
+    .download-card .download-status { min-height: 1.7em; margin-top: 12px; color: #a8f5d8; }
+    .download-card .download-status[data-error] { color: #ffc1cd; }
+  </style>
+</head>
+<body>
+  <main class="download-shell">
+    <section class="overlay-card download-card" aria-labelledby="download-title">
+      <div class="label">FACE QUEST</div>
+      <h1 id="download-title">下載離線版</h1>
+      <p>完整遊戲、原始碼和鏡頭模型。ZIP 約 9 MB。</p>
+      <div class="dialog-actions">
+        <button id="save-zip" class="action primary" type="button">儲存 Face-Quest.zip ↓</button>
+        <a class="action secondary" href="./">回到遊戲</a>
+      </div>
+      <p id="download-status" class="download-status" role="status"></p>
+      <p class="download-help">解壓後開啟終端機，在 <code>face-quest</code> 資料夾執行 <code>python3 run.py</code>。Windows 可用 <code>py -3 run.py</code>。</p>
+      <noscript><p><a href="./download/face-quest.zip" download>下載 ZIP</a></p></noscript>
+    </section>
+  </main>
+  <script type="module" src="./download.mjs"></script>
+</body>
+</html>

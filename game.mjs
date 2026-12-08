@@ -1,0 +1,429 @@
+import { BOSS_ROUNDS, buildStage } from './levels.mjs';
+
+export const PLAYER_X = 257;
+export const MAX_HEARTS = 4;
+export const COMBO_SECONDS = 1.85;
+const GRAVITY = 1350;
+const IDLE_INPUT = Object.freeze({ tilt: false, jump: false, smile: false });
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+
+export class Quest {
+  constructor(onEvent = () => {}) {
+    this.onEvent = onEvent;
+    this.init(false, 'keyboard');
+    this.state = 'home';
+  }
+
+  init(demo, method) {
+    this.demo = demo;
+    this.method = method;
+    this.hearts = MAX_HEARTS;
+    this.elapsed = 0;
+    this.gems = 0;
+    this.retries = 0;
+    this.shields = 0;
+    this.savedSpirits = new Set();
+    this.bestCombo = 0;
+    this.loadStage(0);
+  }
+
+  loadStage(index) {
+    this.index = index;
+    this.stage = buildStage(index, this.demo);
+    this.collected = new Set();
+    this.cleared = new Set();
+    this.checkpoint = this.stage.flags[0];
+    this.boss = null;
+    this.resetPosition();
+  }
+
+  resetPosition() {
+    this.x = this.checkpoint.x;
+    this.y = this.checkpoint.y;
+    this.vy = 0;
+    this.speed = this.stage.info.speed;
+    this.grounded = true;
+    this.coyote = 0;
+    this.buffer = 0;
+    this.invincible = 0;
+    this.skillCooldown = 0;
+    this.waves = [];
+    this.fx = [];
+    this.inputs = { ...IDLE_INPUT };
+    this.lastInput = { ...IDLE_INPUT };
+    this.previousDistance = this.x;
+    this.hint = '';
+    this.hintTime = 0;
+    this.combo = 0;
+    this.comboTime = 0;
+  }
+
+  event(kind, data) {
+    this.onEvent(kind, data);
+  }
+
+  announce(hint, time = 3) {
+    this.hint = hint;
+    this.hintTime = time;
+  }
+
+  countdown(next) {
+    this.state = 'countdown';
+    this.count = 3;
+    this.lastCount = 4;
+    this.countNext = next;
+    this.lastInput = { ...IDLE_INPUT };
+  }
+
+  start() {
+    this.countdown('run');
+    this.announce(this.stage.info.hint[0], 4.6);
+    this.event('state');
+  }
+
+  nextLevel() {
+    this.hearts = Math.min(MAX_HEARTS, this.hearts + 1);
+    this.loadStage(this.index + 1);
+    this.start();
+  }
+
+  pause(reason = 'manual') {
+    if (!['run', 'boss', 'countdown'].includes(this.state)) return;
+    this.pausedFrom = this.state === 'countdown' ? this.countNext : this.state;
+    this.pauseReason = reason;
+    this.state = 'paused';
+    this.event('state');
+  }
+
+  resume() {
+    if (this.state !== 'paused') return;
+    this.countdown(this.pausedFrom);
+    this.event('state');
+  }
+
+  retry() {
+    if (this.state !== 'failed') return;
+    this.retries++;
+    this.hearts = MAX_HEARTS;
+    if (this.boss) {
+      this.initBoss();
+      this.countdown('boss');
+      this.event('state');
+    } else {
+      this.resetPosition();
+      this.start();
+    }
+  }
+
+  get progress() {
+    const total = Math.max(1, this.stage.exit - this.stage.flags[0].x);
+    return clamp((this.x - this.stage.flags[0].x) / total, 0, 1);
+  }
+
+  get multiplier() {
+    if (this.combo >= 10) return 3;
+    if (this.combo >= 5) return 2;
+    return 1;
+  }
+
+  rescue(spirit) {
+    if (this.savedSpirits.has(spirit.id)) return;
+    this.savedSpirits.add(spirit.id);
+    this.shields++;
+    this.drape('rescue', spirit.x, spirit.y, 1);
+    this.announce(`救出${spirit.name}！獲得泡泡護盾`, 2.6);
+    this.event('rescue');
+  }
+
+  collectGem(gem) {
+    this.collected.add(gem.id);
+    this.combo++;
+    this.comboTime = COMBO_SECONDS;
+    this.bestCombo = Math.max(this.bestCombo, this.combo);
+    this.gems += this.multiplier;
+    this.drape(this.multiplier > 1 ? 'combo' : 'gem', gem.x, gem.y, .48);
+    this.event('gem', this.combo);
+  }
+
+  drape(kind, x, y, time) {
+    this.fx.push({ kind, x, y, age: 0, time });
+  }
+
+  takeDamage() {
+    this.combo = 0;
+    this.comboTime = 0;
+    if (this.shields > 0) {
+      this.shields--;
+      this.event('shield');
+      return true;
+    }
+    this.hearts--;
+    this.event('hurt');
+    if (this.hearts <= 0) {
+      this.state = 'failed';
+      this.event('state');
+    }
+    return false;
+  }
+
+  hit() {
+    const blocked = this.takeDamage();
+    if (this.state === 'failed' || this.boss) return blocked;
+    this.resetPosition();
+    this.announce(blocked ? '泡泡護盾保住愛心！回到最近的旗幟' : '回到最近的旗幟，準備出發！', 3);
+    this.countdown('run');
+    this.event('state');
+    return blocked;
+  }
+
+  cast(combo) {
+    if (this.skillCooldown > 0) return;
+    this.skillCooldown = 1.25;
+    this.waves.push({ x: this.x + 29, y: this.y - 48, life: combo ? 1.21 : .94, combo });
+    this.drape(combo ? 'combo' : 'skill', this.x + 30, this.y - 26, .45);
+    if (combo) this.announce('星光連招！', 1.4);
+    this.event('skill');
+  }
+
+  tick(dt, input = IDLE_INPUT) {
+    if (this.state === 'countdown') {
+      this.count -= dt;
+      const current = Math.ceil(this.count);
+      if (current !== this.lastCount && current > 0) {
+        this.lastCount = current;
+        this.event('count');
+      }
+      if (this.count <= 0) {
+        this.state = this.countNext;
+        this.lastInput = { ...input };
+        this.event('go');
+        this.event('state');
+      }
+      return;
+    }
+    if (this.state !== 'run' && this.state !== 'boss') return;
+
+    this.elapsed += dt;
+    this.comboTime = Math.max(0, this.comboTime - dt);
+    if (this.comboTime === 0) this.combo = 0;
+    this.hintTime = Math.max(0, this.hintTime - dt);
+    this.invincible = Math.max(0, this.invincible - dt);
+    this.skillCooldown = Math.max(0, this.skillCooldown - dt);
+    this.fx = this.fx.filter(effect => {
+      effect.age += dt;
+      return effect.age < effect.time;
+    });
+    const jumpPressed = input.jump && !this.lastInput.jump;
+    const smilePressed = input.smile && !this.lastInput.smile;
+    const comboPressed = input.smile && input.tilt && !(this.lastInput.smile && this.lastInput.tilt);
+    this.lastInput = { ...input };
+    this.inputs = { ...input };
+
+    if (this.state === 'boss') {
+      this.bossTick(dt, input);
+      return;
+    }
+    this.runTick(dt, input, jumpPressed, smilePressed, comboPressed);
+  }
+
+  runTick(dt, input, jumpPressed, smilePressed, comboPressed) {
+    const baseSpeed = this.stage.info.speed;
+    const targetSpeed = input.tilt ? baseSpeed * 1.52 : baseSpeed;
+    this.speed += (targetSpeed - this.speed) * Math.min(1, dt * 13);
+    if (smilePressed || comboPressed) this.cast(input.tilt);
+    this.coyote = this.grounded ? .10 : Math.max(0, this.coyote - dt);
+    this.buffer = jumpPressed ? .14 : Math.max(0, this.buffer - dt);
+    if (this.buffer > 0 && this.coyote > 0) {
+      const takeoff = this.stage.platforms.find(platform => this.x >= platform.x && this.x <= platform.end + 20);
+      if (takeoff?.gap > 175 && this.x > takeoff.end - 90) {
+        // Long jumps keep the same arc shape while giving a little more airtime.
+        this.vy = -625;
+      } else {
+        this.vy = -565;
+      }
+      this.grounded = false;
+      this.coyote = 0;
+      this.buffer = 0;
+      this.drape('dust', this.x - 9, this.y, .26);
+      this.event('jump');
+    }
+
+    const previousY = this.y;
+    this.previousDistance = this.x;
+    this.x += this.speed * dt;
+    this.grounded = false;
+    this.vy += GRAVITY * dt;
+    this.y += this.vy * dt;
+    if (this.vy >= 0) {
+      const platform = this.stage.platforms.find(segment =>
+        this.x >= segment.x - 11 && this.x <= segment.end + 8 &&
+        previousY <= segment.y + 2 && this.y >= segment.y);
+      if (platform) {
+        this.grounded = true;
+        this.y = platform.y;
+        if (this.vy > 200) this.drape('dust', this.x - 12, this.y, .23);
+        this.vy = 0;
+      }
+    }
+    if (this.y > 557) {
+      this.hit();
+      return;
+    }
+
+    for (const flag of this.stage.flags) {
+      if (flag.index <= this.checkpoint.index || this.x < flag.x) continue;
+      this.checkpoint = flag;
+      const recovered = this.hearts < MAX_HEARTS;
+      this.hearts = Math.min(MAX_HEARTS, this.hearts + 1);
+      this.event('checkpoint');
+      this.announce(recovered ? '已到旗幟 · 回復 1 顆心' : '已到旗幟 · 進度已保存', 1.8);
+    }
+
+    const spirit = this.stage.spirit;
+    if (Math.abs(this.x - spirit.x) <= 60) {
+      if (spirit.action === 'jump' && this.y <= spirit.ground - 38) this.rescue(spirit);
+      if (spirit.action === 'tilt' && input.tilt) this.rescue(spirit);
+    }
+
+    for (const wave of this.waves) {
+      const before = wave.x;
+      wave.x += (wave.combo ? 750 : 690) * dt;
+      wave.y += (362 - wave.y) * Math.min(1, dt * 9);
+      wave.life -= dt;
+      if (spirit.action === 'smile' && before - 28 <= spirit.x && wave.x + 28 >= spirit.x) this.rescue(spirit);
+      for (const vine of this.stage.vines) {
+        if (!this.cleared.has(vine.id) && before - 38 <= vine.x && wave.x + 39 >= vine.x) {
+          this.cleared.add(vine.id);
+          this.drape('burst', vine.x, vine.y - 37, .62);
+          this.event('clear');
+        }
+      }
+    }
+    this.waves = this.waves.filter(wave => wave.life > 0);
+
+    for (const vine of this.stage.vines) {
+      const close = Math.abs(this.x - vine.x) < 26;
+      if (!close || this.y < vine.y - 74 || this.y > vine.y + 27 || this.cleared.has(vine.id) || this.invincible > 0) continue;
+      this.cleared.add(vine.id);
+      const blocked = this.takeDamage();
+      this.drape(blocked ? 'shield' : 'hurt', this.x, this.y - 35, .48);
+      this.invincible = 1.2;
+      if (this.state === 'failed') return;
+      if (blocked) this.announce('泡泡護盾擋住了藤蔓！', 1.7);
+    }
+
+    for (const gem of this.stage.gems) {
+      if (this.collected.has(gem.id) || Math.abs(gem.x - this.x) > 26 || Math.abs(gem.y - (this.y - 29)) > 26) continue;
+      this.collectGem(gem);
+    }
+
+    const nextPlatform = this.stage.platforms.find(platform => platform.end >= this.x && platform.x <= this.x + 175);
+    if (nextPlatform?.gap > 180 && nextPlatform.end - this.x < 320 && nextPlatform.end - this.x > 135 && this.hintTime <= 0) {
+      this.announce(this.stage.info.hint[1], 1.9);
+    } else if (this.index === 1 && nextPlatform && nextPlatform.end - nextPlatform.x < 440 && this.hintTime <= 0) {
+      this.announce(this.stage.info.hint[1], 1.7);
+    }
+
+    if (this.x < this.stage.exit) return;
+    if (this.index === 2) {
+      this.x = this.stage.exit;
+      this.y = 418;
+      this.hearts = MAX_HEARTS;
+      this.initBoss();
+      this.state = 'boss';
+      this.event('boss');
+    } else {
+      this.state = 'between';
+      this.event('clear');
+    }
+    this.event('state');
+  }
+
+  initBoss() {
+    this.x = this.stage.exit;
+    this.y = 418;
+    this.fx = [];
+    this.waves = [];
+    this.boss = { round: 0, step: 0, phase: 'intro', remaining: 1.8, stable: 0, released: false, hold: 0 };
+    this.hint = '';
+    this.hintTime = 0;
+  }
+
+  bossTick(dt, input) {
+    const boss = this.boss;
+    if (boss.phase === 'victory') {
+      boss.remaining -= dt;
+      if (boss.remaining <= 0) {
+        this.state = 'victory';
+        this.event('victory');
+        this.event('state');
+      }
+      return;
+    }
+    if (boss.phase !== 'prompt') {
+      boss.remaining -= dt;
+      if (boss.remaining <= 0) {
+        boss.phase = 'prompt';
+        boss.step = 0;
+        boss.stable = 0;
+        boss.hold = 0;
+        const next = BOSS_ROUNDS[boss.round];
+        boss.remaining = next.seconds;
+        boss.released = next.sequence[0] !== 'smile' || !input.smile;
+        this.event('count');
+      }
+      return;
+    }
+
+    const round = BOSS_ROUNDS[boss.round];
+    const action = round.sequence[boss.step];
+    const correct = action === 'neutral' ? !input.tilt && !input.jump && !input.smile : Boolean(input[action]);
+    boss.remaining -= dt;
+    if (!correct) boss.released = true;
+
+    if (round.hold) {
+      boss.hold = correct && boss.released ? boss.hold + dt : 0;
+      if (boss.hold >= round.hold) {
+        this.bossPoint();
+        return;
+      }
+    } else {
+      boss.stable = correct && boss.released ? boss.stable + dt : 0;
+      const holdTime = action === 'neutral' ? .42 : .13;
+      if (boss.stable >= holdTime) {
+        if (boss.step < round.sequence.length - 1) {
+          boss.step++;
+          boss.stable = 0;
+          boss.released = !input[round.sequence[boss.step]];
+          this.event('skill');
+        } else {
+          this.bossPoint();
+          return;
+        }
+      }
+    }
+    if (boss.remaining > 0) return;
+    this.drape('enemy', this.x + 355, this.y - 120, .7);
+    boss.blocked = this.hit();
+    if (this.state !== 'failed') {
+      if (boss.blocked) this.drape('shield', this.x, this.y - 35, .7);
+      boss.phase = 'miss';
+      boss.remaining = .87;
+    }
+  }
+
+  bossPoint() {
+    const boss = this.boss;
+    boss.round++;
+    this.drape('beam', this.x + 27, this.y - 45, .65);
+    if (boss.round === BOSS_ROUNDS.length) {
+      boss.phase = 'victory';
+      boss.remaining = 2.7;
+      this.drape('final', this.x + 360, this.y - 145, 2.7);
+    } else {
+      boss.phase = 'point';
+      boss.remaining = .82;
+    }
+    this.event('clear');
+  }
+}

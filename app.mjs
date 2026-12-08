@@ -1,0 +1,614 @@
+import { ACTIONS, BOSS_ROUNDS, SPIRITS, STAGES } from './levels.mjs';
+import { COMBO_SECONDS, Quest, MAX_HEARTS } from './game.mjs';
+import { Scene } from './scene.mjs';
+import { CALIBRATION, FaceCamera } from './camera.mjs';
+import { Sound } from './audio.mjs';
+
+const byId = id => document.getElementById(id);
+const overlay = byId('screen-overlay');
+const dialog = byId('dialog');
+const hint = byId('game-hint');
+const runWidgets = byId('run-widgets');
+const rescueCue = byId('rescue-cue');
+const comboHUD = byId('combo-hud');
+const camera = new FaceCamera(byId('camera-video'));
+const scene = new Scene(byId('game'));
+const sound = new Sound();
+const pressed = new Set();
+const tapped = new Set();
+const touches = new Map();
+const inputRows = [...document.querySelectorAll('[data-input]')];
+const levelCards = [...document.querySelectorAll('[data-level]')];
+const coarsePointer = matchMedia('(pointer: coarse)');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const demoFromURL = new URLSearchParams(location.search).get('demo') === '1';
+const SCORE_KEY = 'face-quest-scores-v1';
+const timeText = time => {
+  const seconds = Math.floor(time);
+  return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+};
+const methodText = { camera: '鏡頭', keyboard: '鍵盤', touch: '觸控', mixed: '混合' };
+
+let demo = demoFromURL;
+let front = 'home';
+let method = 'keyboard';
+let introStarted = 0;
+let introIndex = -1;
+let cameraError = '';
+let photoNote = '';
+let scoreTab = demo;
+let resultSaved = false;
+let overlayKey = '';
+let savedFocus = null;
+let previousTime = performance.now();
+let hudKey = '';
+let bossKey = '';
+let rescueKey = '';
+let cueKey = '';
+let comboKey = '';
+
+const quest = new Quest((kind, data) => {
+  if (kind === 'victory') {
+    addScore();
+    camera.stop();
+  }
+  if (kind === 'state') updateOverlay();
+  else sound.play(kind, data);
+});
+
+function scores() {
+  try {
+    const data = JSON.parse(localStorage.getItem(SCORE_KEY) || '[]');
+    if (!Array.isArray(data)) return [];
+    return data.filter(entry => entry && Number.isFinite(entry.seconds) && Number.isFinite(entry.gems) &&
+      Number.isFinite(entry.retries) && typeof entry.demo === 'boolean' && Object.hasOwn(methodText, entry.method));
+  } catch {
+    return [];
+  }
+}
+
+function addScore() {
+  if (resultSaved) return;
+  resultSaved = true;
+  const entries = scores();
+  entries.push({
+    seconds: Math.round(quest.elapsed * 100) / 100,
+    gems: quest.gems, method: quest.method, retries: quest.retries, demo: quest.demo,
+    rescued: quest.savedSpirits.size, combo: quest.bestCombo,
+  });
+  const sorted = entries.sort((first, second) => first.seconds - second.seconds || second.gems - first.gems);
+  const limited = [...sorted.filter(entry => !entry.demo).slice(0, 5), ...sorted.filter(entry => entry.demo).slice(0, 5)];
+  try { localStorage.setItem(SCORE_KEY, JSON.stringify(limited)); } catch {}
+}
+
+function button(label, action, className = 'primary') {
+  return `<button type="button" data-action="${action}" class="action ${className}">${label}</button>`;
+}
+
+function card(tag, title, body, actions = '', extra = '') {
+  return `<section class="overlay-card"><div class="label">${tag}</div><h2>${title}</h2><p>${body}</p>${extra}${actions ? `<div class="dialog-actions">${actions}</div>` : ''}</section>`;
+}
+
+function updateOverlay(force = false) {
+  const key = front ? `${front}/${front === 'calibration' ? camera.expressions.step : ''}`
+    : `${quest.state}/${quest.state === 'between' ? quest.index : ''}`;
+  if (!force && key === overlayKey) return;
+  const focusInOverlay = overlay.contains(document.activeElement);
+  overlayKey = key;
+  overlay.className = 'screen-overlay';
+  overlay.replaceChildren();
+
+  if (front === 'home') {
+    overlay.classList.add('home');
+    overlay.append(byId('home-template').content.cloneNode(true));
+    const toggle = overlay.querySelector('[data-action="demo"]');
+    toggle.setAttribute('aria-pressed', String(demo));
+    toggle.innerHTML = demo ? '快速展示已開啟 <span aria-hidden="true">✓</span>' : '快速展示模式 <span aria-hidden="true">›</span>';
+  } else if (front || !['run', 'boss'].includes(quest.state)) {
+    overlay.classList.add('center');
+    if (front === 'intro') {
+      overlay.innerHTML = card('故事序章', '表情消失的那天', '在表情王國，居民都用表情說話。',
+        button('略過故事', 'skip-intro', 'secondary'));
+    } else if (front === 'loading') {
+      overlay.innerHTML = card('鏡頭設定', '正在啟動鏡頭', '請在瀏覽器允許使用鏡頭。遊戲只在你的裝置上分析畫面。',
+        button('改用鍵盤', 'fallback', 'secondary'));
+    } else if (front === 'camera-error') {
+      overlay.innerHTML = card('鏡頭設定', '需要調整鏡頭', '<span id="camera-error-text"></span>',
+        button('重試鏡頭', 'retry-camera') + button('鍵盤開始', 'fallback', 'secondary'));
+      byId('camera-error-text').textContent = cameraError;
+    } else if (front === 'calibration') {
+      const step = CALIBRATION[camera.expressions.step];
+      const steps = CALIBRATION.map(({ label }, index) =>
+        `<span class="step${index === camera.expressions.step ? ' now' : index < camera.expressions.step ? ' done' : ''}">${index < camera.expressions.step ? '✓ ' : ''}${label}</span>`).join('');
+      overlay.innerHTML = card('表情校準', step.label, step.text,
+        button('改用鍵盤', 'fallback', 'secondary'),
+        `<div class="steps">${steps}</div><div class="cal-progress" aria-hidden="true"><i id="cal-fill"></i></div>`);
+    } else if (front === 'portrait') {
+      overlay.innerHTML = card('校準完成', '把你的臉借給小圓', '拍一張圓形頭像帶進遊戲。照片只留在這一次遊戲。<span id="photo-note"></span>',
+        button('拍照並開始', 'capture') + button('使用小圓原本的臉', 'play', 'secondary'));
+      byId('photo-note').textContent = photoNote;
+    } else if (quest.state === 'countdown') {
+      overlay.innerHTML = '<div id="ready-count" class="ready-count" aria-label="起跑倒數">3</div>';
+    } else if (quest.state === 'between') {
+      const next = STAGES[quest.index+1];
+      overlay.innerHTML = card('關卡完成', next.name, `${next.label}。<br>${next.hint[0]}`, button('前往下一關 →', 'next'));
+    } else if (quest.state === 'paused') {
+      const details = quest.pauseReason === 'camera'
+        ? '鏡頭暫時看不到你的臉。請回到畫面中央，或切換鍵盤繼續。'
+        : '準備好後就繼續冒險。';
+      overlay.innerHTML = card('遊戲暫停', '休息一下', details,
+        button('繼續遊戲', 'resume') + (method === 'camera' ? button('切換鍵盤', 'switch-input', 'secondary') : '') +
+        button('回到首頁', 'home', 'secondary'));
+    } else if (quest.state === 'failed') {
+      overlay.innerHTML = card('挑戰還沒結束', '小圓需要再試一次', quest.boss ? '重新挑戰撲克臉大魔王。' : '從最近的旗幟起跑，補滿愛心。',
+        button('再試一次', 'retry') + (method === 'camera' ? button('切換鍵盤', 'switch-input', 'secondary') : '') +
+        button('回到首頁', 'home', 'secondary'));
+    } else if (quest.state === 'victory') {
+      const fullRescue = quest.savedSpirits.size === SPIRITS.length;
+      const ending = fullRescue ? '三隻精靈用自己的表情，教魔王重新笑了起來。' : '原來魔王只是忘了怎麼笑。你把表情還給了大家。';
+      overlay.innerHTML = card(fullRescue ? '全員救出' : '冒險完成', '王國又笑了！', ending,
+        button('再玩一次', 'home') + button('查看排行', 'scores', 'secondary'),
+        `<div class="result-stats"><span>時間 ${timeText(quest.elapsed)}</span><span>星光 ${quest.gems}</span><span>續關 ${quest.retries}</span><span>精靈 ${quest.savedSpirits.size} / ${SPIRITS.length}</span><span>最高 ${quest.bestCombo} 連擊</span></div>`);
+    }
+  }
+  if (focusInOverlay || ['between', 'paused', 'failed', 'victory'].includes(quest.state)) {
+    overlay.querySelector('button')?.focus({ preventScroll: true });
+  }
+}
+
+function home() {
+  camera.stop();
+  scene.photo = null;
+  front = 'home';
+  method = 'keyboard';
+  quest.init(demo, method);
+  quest.state = 'home';
+  resultSaved = false;
+  photoNote = '';
+  clearInput();
+  updateOverlay();
+}
+
+function selectInput(selection) {
+  sound.unlock();
+  method = selection;
+  front = 'intro';
+  quest.init(demo, selection === 'keyboard' && coarsePointer.matches ? 'touch' : selection);
+  quest.state = 'home';
+  introStarted = performance.now();
+  introIndex = 0;
+  updateOverlay();
+}
+
+function startGame() {
+  front = null;
+  clearInput();
+  quest.start();
+}
+
+async function startCamera() {
+  front = 'loading';
+  updateOverlay();
+  try {
+    const ready = await camera.start();
+    if (!ready || front !== 'loading') return;
+    front = 'calibration';
+    updateOverlay();
+  } catch (error) {
+    if (front !== 'loading') return;
+    cameraError = error.message;
+    front = 'camera-error';
+    updateOverlay();
+  }
+}
+
+function finishIntro() {
+  if (method === 'camera') startCamera();
+  else startGame();
+}
+
+function switchInput() {
+  camera.stop();
+  method = 'keyboard';
+  clearInput();
+  if (front) {
+    quest.method = coarsePointer.matches ? 'touch' : 'keyboard';
+    startGame();
+    return;
+  }
+  quest.method = 'mixed';
+  if (quest.state === 'paused') quest.resume();
+  if (quest.state === 'failed') quest.retry();
+}
+
+function tryResume() {
+  if (method === 'camera' && !camera.isReady(performance.now())) return;
+  clearInput();
+  quest.resume();
+}
+
+function playAction(action) {
+  sound.unlock();
+  switch (action) {
+    case 'camera': selectInput('camera'); break;
+    case 'keyboard': selectInput('keyboard'); break;
+    case 'demo': demo = !demo; updateOverlay(true); break;
+    case 'skip-intro': finishIntro(); break;
+    case 'fallback':
+    case 'switch-input': switchInput(); break;
+    case 'retry-camera': startCamera(); break;
+    case 'capture': {
+      const photo = camera.capture();
+      if (photo) {
+        scene.photo = photo;
+        startGame();
+      } else {
+        photoNote = ' 請先把臉移回鏡頭中央。';
+        updateOverlay(true);
+      }
+      break;
+    }
+    case 'play': startGame(); break;
+    case 'next': clearInput(); quest.nextLevel(); break;
+    case 'resume': tryResume(); break;
+    case 'retry':
+      if (method === 'camera' && !camera.isReady(performance.now())) return;
+      clearInput();
+      quest.retry();
+      break;
+    case 'home': home(); break;
+    case 'scores': showDialog('scores'); break;
+  }
+}
+
+overlay.addEventListener('click', event => {
+  const action = event.target.closest('[data-action]')?.dataset.action;
+  if (action) playAction(action);
+});
+
+function showDialog(kind) {
+  savedFocus = document.activeElement;
+  if (['run', 'boss', 'countdown'].includes(quest.state)) quest.pause();
+  let content;
+  if (kind === 'scores') {
+    scoreTab = demo;
+    content = '<div id="scores-content"></div>';
+  } else {
+    content = `<div class="dialog-body">
+      <p>小圓會自動往右跑。遊玩前可選鏡頭或鍵盤，手機也可以用觸控按鈕。</p>
+      <ul><li>歪頭或按住 <kbd>Shift</kbd> 加速，頭回正就恢復一般速度。</li>
+      <li>張嘴或按 <kbd>Space</kbd> 跳躍。落地後先閉嘴，再做下一次跳躍。</li>
+      <li>微笑或按 <kbd>X</kbd> 發射星光清除紫色藤蔓。</li>
+      <li>Boss 前補滿生命。依亮起的提示做表情，最後維持微笑或按住 <kbd>X</kbd> 三秒。</li></ul>
+      <p>路上每關有一隻泡泡精靈。跳起救芽芽，發射星光救火花，加速穿過泡泡救歪歪。每救一隻，就有一個泡泡護盾替你擋一次傷害。</p>
+      <p>趁連擊條用完前接著撿星光。5 連擊起，每顆值 2 點。10 連擊起，每顆值 3 點。</p>
+      <p>用 <kbd>Esc</kbd> 暫停。開啟首頁的快速展示模式，可以用較短的路線體驗全部三關。</p>
+      <p>鏡頭畫面與頭像在裝置上處理。排行榜儲存在目前的瀏覽器。</p>
+    </div>`;
+  }
+  dialog.innerHTML = `<div class="dialog-head"><h2 id="dialog-title">${kind === 'scores' ? '通關排行' : '遊玩說明'}</h2><button type="button" class="dialog-close" data-dialog-close aria-label="關閉">✕</button></div>${content}`;
+  if (kind === 'scores') updateScores();
+  dialog.showModal();
+}
+
+function updateScores() {
+  const entries = scores().filter(entry => entry.demo === scoreTab)
+    .sort((first, second) => first.seconds - second.seconds || second.gems - first.gems).slice(0, 5);
+  const tabs = `<div class="score-tabs"><button type="button" data-score-tab="standard" aria-pressed="${!scoreTab}">正式路線</button><button type="button" data-score-tab="demo" aria-pressed="${scoreTab}">快速展示</button></div>`;
+  const rows = entries.map((entry, index) =>
+    `<tr><td>${index + 1}</td><td>${timeText(entry.seconds)}</td><td>${entry.gems}</td><td>${Number.isInteger(entry.rescued) ? entry.rescued : '—'}</td><td>${methodText[entry.method]}</td><td>${entry.retries}</td></tr>`).join('');
+  byId('scores-content').innerHTML = tabs + (rows
+    ? `<table class="score-table"><thead><tr><th>排名</th><th>時間</th><th>星光</th><th>精靈</th><th>操作</th><th>續關</th></tr></thead><tbody>${rows}</tbody></table>`
+    : '<p class="dialog-body">目前還沒有紀錄。打敗魔王後會自動登記通關時間。</p>');
+}
+
+dialog.addEventListener('click', event => {
+  if (event.target.closest('[data-dialog-close]')) dialog.close();
+  const tab = event.target.closest('[data-score-tab]');
+  if (tab) {
+    scoreTab = tab.dataset.scoreTab === 'demo';
+    updateScores();
+    dialog.querySelector('[aria-pressed="true"]')?.focus();
+  }
+});
+dialog.addEventListener('close', () => {
+  if (savedFocus?.isConnected) savedFocus.focus({ preventScroll: true });
+  savedFocus = null;
+});
+byId('help-button').addEventListener('click', () => showDialog('help'));
+byId('scores-button').addEventListener('click', () => showDialog('scores'));
+byId('pause-button').addEventListener('click', () => quest.pause());
+byId('audio-button').setAttribute('aria-pressed', String(sound.enabled));
+byId('audio-button').addEventListener('click', event => {
+  sound.toggle();
+  event.currentTarget.setAttribute('aria-pressed', String(sound.enabled));
+});
+const fullscreen = byId('fullscreen-button');
+fullscreen.hidden = !document.fullscreenEnabled;
+fullscreen.addEventListener('click', () => {
+  const action = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  action.catch(() => {});
+});
+
+const keyboard = { ShiftLeft: 'tilt', ShiftRight: 'tilt', ArrowRight: 'tilt', Space: 'jump', ArrowUp: 'jump', KeyX: 'smile' };
+function clearInput() {
+  pressed.clear();
+  tapped.clear();
+  touches.clear();
+  document.querySelectorAll('[data-touch]').forEach(button => button.setAttribute('aria-pressed', 'false'));
+}
+
+window.addEventListener('keydown', event => {
+  if (dialog.open || front || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.code === 'Escape' && !event.repeat) {
+    if (quest.state === 'paused') tryResume();
+    else quest.pause();
+    return;
+  }
+  if (method === 'camera' || !keyboard[event.code] || !['run', 'boss', 'countdown'].includes(quest.state)) return;
+  if (event.code === 'Space' && event.target.closest?.('button')) return;
+  event.preventDefault();
+  pressed.add(event.code);
+  const action = keyboard[event.code];
+  if (!event.repeat && action !== 'tilt') tapped.add(action);
+});
+window.addEventListener('keyup', event => pressed.delete(event.code));
+window.addEventListener('blur', () => {
+  clearInput();
+  if (!front) quest.pause();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && !front) quest.pause();
+});
+window.addEventListener('pagehide', () => {
+  camera.stop();
+  if (!front) {
+    quest.pause('camera');
+    if (method === 'camera') {
+      method = 'keyboard';
+      quest.method = 'mixed';
+    }
+  }
+});
+
+for (const control of document.querySelectorAll('[data-touch]')) {
+  control.setAttribute('aria-pressed', 'false');
+  control.addEventListener('pointerdown', event => {
+    if (method === 'camera' || !['run', 'boss', 'countdown'].includes(quest.state)) return;
+    event.preventDefault();
+    control.setPointerCapture(event.pointerId);
+    const action = control.dataset.touch;
+    touches.set(event.pointerId, action);
+    if (action !== 'tilt') tapped.add(action);
+    if (quest.method === 'keyboard' && pressed.size === 0) quest.method = 'touch';
+    control.setAttribute('aria-pressed', 'true');
+  });
+  const release = event => {
+    touches.delete(event.pointerId);
+    if (![...touches.values()].includes(control.dataset.touch)) control.setAttribute('aria-pressed', 'false');
+  };
+  control.addEventListener('pointerup', release);
+  control.addEventListener('pointercancel', release);
+  control.addEventListener('lostpointercapture', release);
+}
+
+function getInput(now) {
+  if (method === 'camera') {
+    return camera.isReady(now, 250) ? camera.expressions.active : { tilt: false, jump: false, smile: false };
+  }
+  const result = { tilt: false, jump: false, smile: false };
+  for (const code of pressed) result[keyboard[code]] = true;
+  for (const action of touches.values()) result[action] = true;
+  for (const action of tapped) result[action] = true;
+  tapped.clear();
+  return result;
+}
+
+function updateFront(now) {
+  if (front === 'intro') {
+    const elapsed = now - introStarted;
+    if (elapsed > 8650) {
+      finishIntro();
+    } else {
+      const current = elapsed > 5710 ? 2 : elapsed > 2800 ? 1 : 0;
+      if (current !== introIndex) {
+        introIndex = current;
+        const title = ['表情消失的那天', '撲克臉大魔王', '最後的表情精靈'][current];
+        const text = ['在表情王國，居民都用表情說話。', '魔王用撲克牌封住了王國的表情，街上從此一片安靜。', '小圓還能做表情。把你的表情借給他，找回大家的笑容。'][current];
+        overlay.querySelector('h2').textContent = title;
+        overlay.querySelector('p').textContent = text;
+      }
+    }
+  }
+  if (front === 'calibration') {
+    if (camera.error) {
+      camera.stop();
+      cameraError = '鏡頭辨識暫時中斷。可重新校準，或切換鍵盤。';
+      front = 'camera-error';
+      updateOverlay();
+    } else if (camera.expressions.step >= CALIBRATION.length) {
+      front = 'portrait';
+      updateOverlay();
+      sound.play('clear');
+    } else {
+      const key = `calibration/${camera.expressions.step}`;
+      if (overlayKey !== key) {
+        updateOverlay();
+        sound.play('gem');
+      }
+      const fill = byId('cal-fill');
+      if (fill) fill.style.width = `${Math.min(100, camera.expressions.meter / .52 * 100)}%`;
+    }
+  }
+}
+
+function updateRescues(active) {
+  const rescued = SPIRITS.map(spirit => quest.savedSpirits.has(spirit.id));
+  const key = `${rescued}/${quest.shields}`;
+  if (key !== rescueKey) {
+    rescueKey = key;
+    byId('rescue-total').textContent = `${quest.savedSpirits.size} / ${SPIRITS.length}`;
+    byId('spirit-list').innerHTML = SPIRITS.map((spirit, index) => {
+      const marker = rescued[index] ? '✓' : ACTIONS[spirit.action].glyph;
+      const label = rescued[index] ? '已救出' : '等待救援';
+      return `<span class="spirit-chip" data-found="${rescued[index]}" style="--spirit:${spirit.tint}" title="${spirit.name} · ${label}"><b aria-hidden="true">${marker}</b><span>${spirit.name}<span class="sr-only"> ${label}</span></span></span>`;
+    }).join('');
+    byId('shield-count').lastElementChild.textContent = `泡泡護盾 ${quest.shields}`;
+    byId('shield-count').classList.toggle('charged', quest.shields > 0);
+  }
+
+  const running = active && quest.state === 'run';
+  const spirit = quest.stage.spirit;
+  const distance = spirit.x - quest.x;
+  const inReach = distance <= (spirit.action === 'smile' ? 280 : 95);
+  const showCue = running && !quest.savedSpirits.has(spirit.id) && distance >= -60 && distance <= 365;
+  const showCombo = running && quest.combo > 1;
+  runWidgets.hidden = !showCue && !showCombo;
+  rescueCue.hidden = !showCue;
+  comboHUD.hidden = !showCombo;
+
+  const nextCue = showCue ? `${spirit.id}/${inReach}/${method}` : '';
+  if (cueKey !== nextCue) {
+    cueKey = nextCue;
+    const action = ACTIONS[spirit.action];
+    const shortcut = method === 'camera' || coarsePointer.matches ? '' : ` · ${action.keys}`;
+    byId('cue-name').textContent = `${spirit.name}的泡泡`;
+    byId('cue-action').textContent = `${inReach ? spirit.now : spirit.hint}${shortcut}`;
+    rescueCue.style.setProperty('--spirit', spirit.tint);
+    rescueCue.classList.toggle('cue-ready', inReach);
+  }
+
+  if (showCombo) {
+    const nextCombo = `${quest.combo}/${quest.multiplier}`;
+    if (comboKey !== nextCombo) {
+      comboKey = nextCombo;
+      byId('combo-count').textContent = `${quest.combo} 連擊`;
+      byId('combo-multiplier').textContent = `×${quest.multiplier}`;
+      comboHUD.classList.toggle('bonus', quest.multiplier > 1);
+    }
+    byId('combo-fill').style.transform = `scaleX(${quest.comboTime / COMBO_SECONDS})`;
+  }
+}
+
+function updateHUD(now, inputs) {
+  const stage = quest.index;
+  const ready = camera.isReady(now);
+  const active = !front;
+  const count = active && quest.state === 'countdown';
+  const percent = active ? Math.round(quest.progress * 100) : 0;
+  const cameraText = camera.error ? '辨識中斷' : front === 'loading' ? '正在連接' : camera.stream
+    ? (ready ? '已偵測到臉' : '請面向鏡頭') : '鏡頭關閉';
+  const status = byId('camera-status');
+  if (status.lastElementChild.textContent !== cameraText) status.lastElementChild.textContent = cameraText;
+  status.classList.toggle('ready', ready);
+  status.classList.toggle('warn', Boolean(camera.error || (camera.stream && !ready)));
+  byId('camera-view').classList.toggle('live', Boolean(camera.stream));
+
+  const mode = method === 'camera' ? '鏡頭' : touches.size ? '觸控' : '鍵盤';
+  if (byId('input-mode').textContent !== mode) byId('input-mode').textContent = mode;
+  for (const row of inputRows) {
+    row.classList.toggle('active', Boolean(inputs[row.dataset.input]));
+    const key = row.querySelector('kbd');
+    key.hidden = method === 'camera';
+  }
+
+  const resume = overlay.querySelector('[data-action="resume"],[data-action="retry"]');
+  if (resume) resume.disabled = method === 'camera' && !ready;
+  if (count) {
+    const counter = byId('ready-count');
+    const value = String(Math.max(1, Math.ceil(quest.count)));
+    if (counter && counter.textContent !== value) counter.textContent = value;
+  }
+
+  const currentHudKey = [stage, active, quest.gems, quest.hearts, Math.floor(quest.elapsed), percent, quest.state].join('/');
+  if (hudKey !== currentHudKey) {
+    hudKey = currentHudKey;
+    byId('stage-label').textContent = `0${stage+1} / ${STAGES[stage].name}`;
+    byId('stage-count').textContent = `關卡 0${stage+1} / 03`;
+    byId('play-stats').hidden = !active;
+    byId('arcade-id').hidden = active;
+    byId('pause-button').hidden = !active || !['run', 'countdown', 'boss'].includes(quest.state);
+    const hearts = byId('hearts');
+    hearts.setAttribute('aria-label', `生命 ${quest.hearts} / ${MAX_HEARTS}`);
+    hearts.innerHTML = `<span aria-hidden="true">${'♥'.repeat(quest.hearts)}<span class="empty">${'♥'.repeat(MAX_HEARTS-quest.hearts)}</span></span>`;
+    byId('gem-count').textContent = quest.gems;
+    byId('timer').textContent = timeText(quest.elapsed);
+    byId('progress-number').textContent = `${percent}%`;
+    const progress = byId('run-progress');
+    progress.setAttribute('aria-valuenow', percent);
+    progress.firstElementChild.style.width = `${percent}%`;
+    for (const level of levelCards) {
+      const isCurrent = Number(level.dataset.level) === stage;
+      level.classList.toggle('current', isCurrent);
+      if (isCurrent) level.setAttribute('aria-current', 'step');
+      else level.removeAttribute('aria-current');
+    }
+  }
+
+  byId('touch-controls').hidden = !(coarsePointer.matches && method !== 'camera' &&
+    ['run', 'boss', 'countdown'].includes(quest.state));
+  const visibleHint = active && quest.state === 'run' && quest.hintTime > 0 ? quest.hint : '';
+  hint.hidden = !visibleHint;
+  if (hint.textContent !== visibleHint) hint.textContent = visibleHint;
+  updateRescues(active);
+}
+
+function updateBoss() {
+  const boss = quest.boss;
+  const board = byId('boss-hud');
+  const visible = quest.state === 'boss' && Boolean(boss);
+  board.hidden = !visible;
+  if (!visible) return;
+  const round = BOSS_ROUNDS[boss.round];
+  const label = {
+    intro: '撲克臉大魔王登場！', point: '星光命中！',
+    miss: boss.blocked ? '泡泡護盾擋住了撲克牌！' : '被撲克牌擊中了！', victory: '魔王露出了笑容！',
+  };
+  let prompt = label[boss.phase];
+  let fill = 0;
+  if (boss.phase === 'prompt') {
+    const action = ACTIONS[round.sequence[boss.step]];
+    const key = method === 'camera' ? '' : ` / ${action.keys}`;
+    const timer = `${Math.max(1, Math.ceil(boss.remaining))} 秒`;
+    if (round.hold) {
+      const reset = method === 'camera' ? '先放鬆，再微笑蓄力' : '放開 X，再按住蓄力';
+      const cue = boss.released ? `保持${action.face}${key} 3 秒` : reset;
+      prompt = `${cue} · ${timer}`;
+      fill = boss.hold / round.hold;
+    } else {
+      const steps = round.sequence.length > 1 ? ` · ${boss.step+1} / ${round.sequence.length}` : '';
+      prompt = `${action.glyph} ${action.face}${key}${steps} · ${timer}`;
+      fill = boss.remaining / round.seconds;
+    }
+  }
+  const key = `${boss.round}/${prompt}`;
+  if (key !== bossKey) {
+    bossKey = key;
+    byId('boss-prompt').textContent = prompt;
+    byId('boss-cards').setAttribute('aria-label', `魔王剩 ${BOSS_ROUNDS.length-boss.round} 張牌`);
+    byId('boss-cards').innerHTML = BOSS_ROUNDS.map((_, index) =>
+      `<span aria-hidden="true" class="${index < boss.round ? 'gone' : ''}">♠</span>`).join('');
+  }
+  byId('boss-fill').style.width = `${Math.max(0, Math.min(1, fill)) * 100}%`;
+}
+
+function frame(now) {
+  const frameTime = now - previousTime;
+  const dt = Math.min(.06, frameTime / 1000);
+  previousTime = now;
+  camera.scan(now, front === 'calibration');
+  if (front === 'intro' && dialog.open) introStarted += frameTime;
+  if (front) updateFront(now);
+  const input = getInput(now);
+  if (!front) {
+    if (method === 'camera' && !camera.isReady(now, 1150)) quest.pause('camera');
+    if (method !== 'camera' || camera.isReady(now, 250)) quest.tick(dt, input);
+  }
+  updateHUD(now, input);
+  updateBoss();
+  scene.draw(quest, reducedMotion.matches ? 1.2 : now / 1000, Boolean(front));
+  requestAnimationFrame(frame);
+}
+
+updateOverlay();
+requestAnimationFrame(frame);
