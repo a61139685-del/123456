@@ -1,3 +1,5 @@
+import { BackgroundMusic } from './music.mjs';
+
 const sounds = {
   count: [[52, 0, .09]], go: [[60, 0, .12], [67, .09, .18]],
   jump: [[60, 0, .07], [69, .035, .10]], gem: [[79, 0, .07], [86, .045, .11]],
@@ -10,17 +12,30 @@ const sounds = {
   victory: [[60, 0, .20], [64, .14, .16], [67, .26, .16], [72, .38, .33], [76, .52, .35]],
 };
 
+const EFFECTS_KEY = 'face-quest-audio';
+const MUSIC_KEY = 'face-quest-music';
+
+function readPreference(key) {
+  try { return localStorage.getItem(key) !== 'off'; }
+  catch { return true; }
+}
+
+function savePreference(key, enabled) {
+  try { localStorage.setItem(key, enabled ? 'on' : 'off'); } catch {}
+}
+
 export class Sound {
   constructor() {
-    try { this.enabled = localStorage.getItem('face-quest-audio') !== 'off'; }
-    catch { this.enabled = true; }
+    this.enabled = readPreference(EFFECTS_KEY);
+    this.musicEnabled = readPreference(MUSIC_KEY);
+    this.music = new BackgroundMusic();
   }
 
   unlock() {
-    if (!this.enabled || !window.AudioContext) return;
+    if ((!this.enabled && !this.musicEnabled) || !window.AudioContext) return;
     try {
       this.context ??= new AudioContext();
-      this.context.resume().catch(() => {});
+      if (this.context.state !== 'running') this.context.resume().catch(() => {});
     } catch {
       this.context = null;
     }
@@ -28,9 +43,19 @@ export class Sound {
 
   toggle() {
     this.enabled = !this.enabled;
-    try { localStorage.setItem('face-quest-audio', this.enabled ? 'on' : 'off'); } catch {}
+    savePreference(EFFECTS_KEY, this.enabled);
     if (this.enabled) this.unlock();
-    else this.context?.suspend().catch(() => {});
+  }
+
+  toggleMusic() {
+    this.musicEnabled = !this.musicEnabled;
+    savePreference(MUSIC_KEY, this.musicEnabled);
+    if (this.musicEnabled) this.unlock();
+    else this.music.stop();
+  }
+
+  updateMusic(track) {
+    this.music.update(this.context, this.musicEnabled ? track : null);
   }
 
   play(name, combo) {

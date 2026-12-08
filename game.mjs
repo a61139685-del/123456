@@ -1,4 +1,4 @@
-import { BOSS_ROUNDS, buildStage } from './levels.mjs';
+import { BOSS_ROUNDS, STANDARD_BOSS_ROUNDS, buildStage } from './levels.mjs?v=3';
 
 export const PLAYER_X = 257;
 export const MAX_HEARTS = 4;
@@ -16,6 +16,7 @@ export class Quest {
 
   init(demo, method) {
     this.demo = demo;
+    this.bossRounds = demo ? BOSS_ROUNDS : STANDARD_BOSS_ROUNDS;
     this.method = method;
     this.hearts = MAX_HEARTS;
     this.elapsed = 0;
@@ -41,7 +42,7 @@ export class Quest {
     this.x = this.checkpoint.x;
     this.y = this.checkpoint.y;
     this.vy = 0;
-    this.speed = this.stage.info.speed;
+    this.speed = this.stage.speed;
     this.grounded = true;
     this.coyote = 0;
     this.buffer = 0;
@@ -77,7 +78,7 @@ export class Quest {
 
   start() {
     this.countdown('run');
-    this.announce(this.stage.info.hint[0], 4.6);
+    this.announce(this.stage.info.hint, 4.6);
     this.event('state');
   }
 
@@ -227,7 +228,7 @@ export class Quest {
   }
 
   runTick(dt, input, jumpPressed, smilePressed, comboPressed) {
-    const baseSpeed = this.stage.info.speed;
+    const baseSpeed = this.stage.speed;
     const targetSpeed = input.tilt ? baseSpeed * 1.52 : baseSpeed;
     this.speed += (targetSpeed - this.speed) * Math.min(1, dt * 13);
     if (smilePressed || comboPressed) this.cast(input.tilt);
@@ -318,10 +319,14 @@ export class Quest {
     }
 
     const nextPlatform = this.stage.platforms.find(platform => platform.end >= this.x && platform.x <= this.x + 175);
-    if (nextPlatform?.gap > 180 && nextPlatform.end - this.x < 320 && nextPlatform.end - this.x > 135 && this.hintTime <= 0) {
-      this.announce(this.stage.info.hint[1], 1.9);
-    } else if (this.index === 1 && nextPlatform && nextPlatform.end - nextPlatform.x < 440 && this.hintTime <= 0) {
-      this.announce(this.stage.info.hint[1], 1.7);
+    const doubleVines = this.stage.vines.some(vine =>
+      vine.paired && !this.cleared.has(vine.id) && vine.x - this.x > 115 && vine.x - this.x < 345);
+    if (doubleVines && this.hintTime <= 0) {
+      this.announce('雙重藤蔓！一發星光可以穿過兩道', 1.9);
+    } else if (nextPlatform?.gap > 180 && nextPlatform.end - this.x < 320 && nextPlatform.end - this.x > 135 && this.hintTime <= 0) {
+      this.announce('長坑洞前先加速，跳起後保持到落地。', 1.9);
+    } else if (this.stage.info.narrowHint && nextPlatform && nextPlatform.end - nextPlatform.x < 440 && this.hintTime <= 0) {
+      this.announce(this.stage.info.narrowHint, 1.7);
     }
 
     if (this.x < this.stage.exit) return;
@@ -367,7 +372,7 @@ export class Quest {
         boss.step = 0;
         boss.stable = 0;
         boss.hold = 0;
-        const next = BOSS_ROUNDS[boss.round];
+        const next = this.bossRounds[boss.round];
         boss.remaining = next.seconds;
         boss.released = next.sequence[0] !== 'smile' || !input.smile;
         this.event('count');
@@ -375,7 +380,7 @@ export class Quest {
       return;
     }
 
-    const round = BOSS_ROUNDS[boss.round];
+    const round = this.bossRounds[boss.round];
     const action = round.sequence[boss.step];
     const correct = action === 'neutral' ? !input.tilt && !input.jump && !input.smile : Boolean(input[action]);
     boss.remaining -= dt;
@@ -416,7 +421,7 @@ export class Quest {
     const boss = this.boss;
     boss.round++;
     this.drape('beam', this.x + 27, this.y - 45, .65);
-    if (boss.round === BOSS_ROUNDS.length) {
+    if (boss.round === this.bossRounds.length) {
       boss.phase = 'victory';
       boss.remaining = 2.7;
       this.drape('final', this.x + 360, this.y - 145, 2.7);

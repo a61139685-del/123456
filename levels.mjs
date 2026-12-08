@@ -1,12 +1,12 @@
 export const STAGES = [
   {
     name: '新手草原', label: '笑容的起點',
-    hint: ['看見坑洞就張嘴起跳。', '長坑洞前可以歪頭加速，再張嘴起跳。'],
-    speed: 222,
+    hint: '看見坑洞就張嘴起跳。',
+    speed: 234, demoSpeed: 222,
     route: [
-      [1030, 95, 0], [850, 114, 0], [840, 135, 0], [920, 151, 0, 'flag'],
-      [845, 165, 0], [950, 180, 0], [1000, 130, 0], [925, 185, 0, 'flag'],
-      [890, 203, 0], [850, 169, 0], [870, 208, 0], [950, 0, 0],
+      [1030, 95, 0], [850, 120, 0], [840, 142, 0], [920, 157, 0, 'flag'],
+      [845, 171, 0], [950, 188, 0], [1000, 140, 0], [925, 203, 0, 'flag'],
+      [890, 221, 0], [850, 177, 0], [870, 230, 0], [950, 0, 0],
     ],
     demo: [
       [820, 95, 0], [630, 144, 0], [780, 190, 0, 'flag'], [650, 0, 0],
@@ -14,13 +14,14 @@ export const STAGES = [
   },
   {
     name: '枯萎森林', label: '用星光照亮森林',
-    hint: ['看見紫色藤蔓就微笑，星光能清除藤蔓。', '踏上窄平台前先放鬆，慢速比較容易掌握落點。'],
-    speed: 236,
+    hint: '看見紫色藤蔓就微笑，星光能清除藤蔓。',
+    narrowHint: '踏上窄平台前先放鬆，慢速比較容易掌握落點。',
+    speed: 250, demoSpeed: 236,
     route: [
-      [1080, 135, 0, 'vine'], [420, 118, -22], [270, 125, 0], [1030, 163, 0, 'flag'],
-      [690, 125, 0, 'vine'], [300, 111, -31], [245, 144, 2], [1090, 180, 0, 'flag'],
-      [650, 160, 0, 'vine'], [315, 128, -32], [245, 123, -18], [1070, 177, 0, 'flag'],
-      [1020, 182, 0, 'vine'], [400, 155, -25], [250, 118, 0], [1000, 0, 0],
+      [1080, 138, 0, 'vine'], [380, 120, -22], [235, 132, 0], [1030, 171, 0, 'flag'],
+      [690, 135, 0, 'vine-pair'], [270, 115, -31], [214, 151, 2], [1090, 195, 0, 'flag'],
+      [650, 173, 0, 'vine'], [280, 135, -32], [215, 133, -18], [1070, 185, 0, 'flag'],
+      [1020, 198, 0, 'vine-pair'], [370, 160, -25], [220, 127, 0], [1000, 0, 0],
     ],
     demo: [
       [850, 137, 0, 'vine'], [290, 115, -24], [260, 118, 0], [780, 0, 0, 'flag'],
@@ -28,11 +29,11 @@ export const STAGES = [
   },
   {
     name: '撲克臉城堡', label: '最後的對決',
-    hint: ['城堡就在前方，準備迎戰撲克臉大魔王。', '看魔王舉的牌，在倒數結束前做出指定表情。'],
-    speed: 233,
+    hint: '城堡就在前方，準備迎戰撲克臉大魔王。',
+    speed: 249, demoSpeed: 233,
     route: [
-      [1060, 122, 0, 'vine'], [510, 158, -18], [470, 155, 0], [980, 165, 0, 'flag'],
-      [650, 134, 0, 'vine'], [350, 115, -29], [430, 166, 0], [1240, 0, 0],
+      [1060, 129, 0, 'vine'], [470, 169, -18], [410, 162, 0], [980, 181, 0, 'flag'],
+      [650, 149, 0, 'vine-pair'], [305, 127, -29], [365, 189, 0], [1240, 0, 0],
     ],
     demo: [
       [800, 124, 0, 'vine'], [390, 112, -20], [1020, 0, 0, 'flag'],
@@ -61,6 +62,14 @@ export const BOSS_ROUNDS = [
   { sequence: ['smile'], seconds: 8, hold: 3 },
 ];
 
+export const STANDARD_BOSS_ROUNDS = [
+  { sequence: ['neutral'], seconds: 2.6 },
+  { sequence: ['tilt', 'jump'], seconds: 2.9 },
+  { sequence: ['smile'], seconds: 1.7 },
+  { sequence: ['jump', 'smile', 'tilt'], seconds: 3.3 },
+  { sequence: ['smile'], seconds: 6.5, hold: 3 },
+];
+
 export function buildStage(index, demo) {
   const info = STAGES[index];
   let position = 0;
@@ -72,8 +81,12 @@ export function buildStage(index, demo) {
     platforms.push({ x, end: x + width, y, gap });
     const flag = item === 'flag' || number === 0;
     if (flag) flags.push({ x: x + (number === 0 ? 86 : 95), y, index: number });
-    if (item === 'vine') vines.push({ x: x + Math.round(width * .56), y, id: number });
-    for (const fraction of width > 500 ? [.29, .67] : [.5]) {
+    const vinePositions = item === 'vine-pair' ? [.43, .75] : item === 'vine' ? [.56] : [];
+    for (const fraction of vinePositions) {
+      vines.push({ x: x + Math.round(width * fraction), y, id: vines.length, paired: vinePositions.length > 1 });
+    }
+    const gemPositions = item === 'vine-pair' ? [.25, .93] : width > 500 ? [.29, .67] : [.5];
+    for (const fraction of gemPositions) {
       const gemX = x + Math.round(width * fraction);
       if (vines.some(vine => Math.abs(vine.x - gemX) < 98)) continue;
       gems.push({ x: gemX, y: y - 33, id: gems.length });
@@ -98,5 +111,9 @@ export function buildStage(index, demo) {
     ground: ground.y,
     y: ground.y - (index === 0 ? 93 : 58),
   };
-  return { info, platforms, gems, vines, flags, spirit, exit: position - (index === 2 ? 350 : 235) };
+  return {
+    info, platforms, gems, vines, flags, spirit,
+    speed: demo ? info.demoSpeed : info.speed,
+    exit: position - (index === 2 ? 350 : 235),
+  };
 }

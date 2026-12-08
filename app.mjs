@@ -1,8 +1,8 @@
-import { ACTIONS, BOSS_ROUNDS, SPIRITS, STAGES } from './levels.mjs';
-import { COMBO_SECONDS, Quest, MAX_HEARTS } from './game.mjs';
+import { ACTIONS, SPIRITS, STAGES } from './levels.mjs?v=3';
+import { COMBO_SECONDS, Quest, MAX_HEARTS } from './game.mjs?v=3';
 import { Scene } from './scene.mjs';
 import { CALIBRATION, FaceCamera } from './camera.mjs';
-import { Sound } from './audio.mjs';
+import { Sound } from './audio.mjs?v=3';
 
 const byId = id => document.getElementById(id);
 const overlay = byId('screen-overlay');
@@ -23,6 +23,7 @@ const coarsePointer = matchMedia('(pointer: coarse)');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const demoFromURL = new URLSearchParams(location.search).get('demo') === '1';
 const SCORE_KEY = 'face-quest-scores-v1';
+const STAGE_MUSIC = ['meadow', 'forest', 'castle'];
 const timeText = time => {
   const seconds = Math.floor(time);
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
@@ -52,8 +53,12 @@ const quest = new Quest((kind, data) => {
     addScore();
     camera.stop();
   }
-  if (kind === 'state') updateOverlay();
-  else sound.play(kind, data);
+  if (kind === 'state') {
+    updateOverlay();
+    updateMusic();
+  } else {
+    sound.play(kind, data);
+  }
 });
 
 function scores() {
@@ -131,7 +136,7 @@ function updateOverlay(force = false) {
       overlay.innerHTML = '<div id="ready-count" class="ready-count" aria-label="起跑倒數">3</div>';
     } else if (quest.state === 'between') {
       const next = STAGES[quest.index+1];
-      overlay.innerHTML = card('關卡完成', next.name, `${next.label}。<br>${next.hint[0]}`, button('前往下一關 →', 'next'));
+      overlay.innerHTML = card('關卡完成', next.name, `${next.label}。<br>${next.hint}`, button('前往下一關 →', 'next'));
     } else if (quest.state === 'paused') {
       const details = quest.pauseReason === 'camera'
         ? '鏡頭暫時看不到你的臉。請回到畫面中央，或切換鍵盤繼續。'
@@ -282,7 +287,8 @@ function showDialog(kind) {
       <li>Boss 前補滿生命。依亮起的提示做表情，最後維持微笑或按住 <kbd>X</kbd> 三秒。</li></ul>
       <p>路上每關有一隻泡泡精靈。跳起救芽芽，發射星光救火花，加速穿過泡泡救歪歪。每救一隻，就有一個泡泡護盾替你擋一次傷害。</p>
       <p>趁連擊條用完前接著撿星光。5 連擊起，每顆值 2 點。10 連擊起，每顆值 3 點。</p>
-      <p>用 <kbd>Esc</kbd> 暫停。開啟首頁的快速展示模式，可以用較短的路線體驗全部三關。</p>
+      <p>正式路線速度較快，有更長的坑洞和雙重藤蔓。魔王會連續出題，最後一張牌仍需維持微笑三秒。第一次玩可以從快速展示模式開始。</p>
+      <p>用 <kbd>Esc</kbd> 暫停。右上方的 <kbd>BGM</kbd> 可以單獨開關背景音樂。</p>
       <p>鏡頭畫面與頭像在裝置上處理。排行榜儲存在目前的瀏覽器。</p>
     </div>`;
   }
@@ -323,6 +329,12 @@ byId('audio-button').addEventListener('click', event => {
   sound.toggle();
   event.currentTarget.setAttribute('aria-pressed', String(sound.enabled));
 });
+byId('music-button').setAttribute('aria-pressed', String(sound.musicEnabled));
+byId('music-button').addEventListener('click', event => {
+  sound.toggleMusic();
+  event.currentTarget.setAttribute('aria-pressed', String(sound.musicEnabled));
+  updateMusic();
+});
 const fullscreen = byId('fullscreen-button');
 fullscreen.hidden = !document.fullscreenEnabled;
 fullscreen.addEventListener('click', () => {
@@ -359,9 +371,11 @@ window.addEventListener('blur', () => {
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && !front) quest.pause();
+  updateMusic();
 });
 window.addEventListener('pagehide', () => {
   camera.stop();
+  sound.updateMusic(null);
   if (!front) {
     quest.pause('camera');
     if (method === 'camera') {
@@ -559,7 +573,8 @@ function updateBoss() {
   const visible = quest.state === 'boss' && Boolean(boss);
   board.hidden = !visible;
   if (!visible) return;
-  const round = BOSS_ROUNDS[boss.round];
+  const rounds = quest.bossRounds;
+  const round = rounds[boss.round];
   const label = {
     intro: '撲克臉大魔王登場！', point: '星光命中！',
     miss: boss.blocked ? '泡泡護盾擋住了撲克牌！' : '被撲克牌擊中了！', victory: '魔王露出了笑容！',
@@ -585,11 +600,22 @@ function updateBoss() {
   if (key !== bossKey) {
     bossKey = key;
     byId('boss-prompt').textContent = prompt;
-    byId('boss-cards').setAttribute('aria-label', `魔王剩 ${BOSS_ROUNDS.length-boss.round} 張牌`);
-    byId('boss-cards').innerHTML = BOSS_ROUNDS.map((_, index) =>
+    byId('boss-cards').setAttribute('aria-label', `魔王剩 ${rounds.length-boss.round} 張牌`);
+    byId('boss-cards').innerHTML = rounds.map((_, index) =>
       `<span aria-hidden="true" class="${index < boss.round ? 'gone' : ''}">♠</span>`).join('');
   }
   byId('boss-fill').style.width = `${Math.max(0, Math.min(1, fill)) * 100}%`;
+}
+
+function updateMusic() {
+  let track = null;
+  if (!document.hidden && !dialog.open) {
+    if (front === 'intro') track = STAGE_MUSIC[0];
+    if (!front && ['countdown', 'run', 'boss'].includes(quest.state) && quest.boss?.phase !== 'victory') {
+      track = quest.boss ? 'boss' : STAGE_MUSIC[quest.index];
+    }
+  }
+  sound.updateMusic(track);
 }
 
 function frame(now) {
@@ -606,6 +632,7 @@ function frame(now) {
   }
   updateHUD(now, input);
   updateBoss();
+  updateMusic();
   scene.draw(quest, reducedMotion.matches ? 1.2 : now / 1000, Boolean(front));
   requestAnimationFrame(frame);
 }

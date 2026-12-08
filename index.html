@@ -7,14 +7,15 @@
   <meta name="description" content="用歪頭、張嘴和微笑控制小圓，找回表情王國的笑容。">
   <title>臉跑帶跳 · Face Quest</title>
   <link rel="icon" href="./assets/icon.png">
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./style.css?v=3">
 </head>
 <body>
   <header class="topbar">
     <div class="top-inner">
       <a class="brand" href="./" aria-label="Face Quest 首頁"><span class="brand-mark" aria-hidden="true"><i></i></span><span>FACE<span class="brand-soft">QUEST</span></span></a>
       <div class="top-tools">
-        <button type="button" class="icon-button" id="audio-button" aria-pressed="true" aria-label="音效" title="音效"><span aria-hidden="true">♫</span></button>
+        <button type="button" class="icon-button music-button" id="music-button" aria-pressed="true" aria-label="背景音樂" title="背景音樂">BGM</button>
+        <button type="button" class="icon-button" id="audio-button" aria-pressed="true" aria-label="音效" title="音效"><span aria-hidden="true">♪</span></button>
         <button type="button" class="icon-button fullscreen-button" id="fullscreen-button" aria-label="切換全螢幕" title="切換全螢幕"><span class="expand-icon" aria-hidden="true"></span></button>
         <button type="button" class="help-button" id="help-button"><span aria-hidden="true">?</span> 遊玩說明</button>
       </div>
@@ -104,6 +105,6 @@
       <button type="button" class="text-button demo-button" data-action="demo" aria-pressed="false">快速展示模式 <span aria-hidden="true">›</span></button>
     </div>
   </template>
-  <script type="module" src="./app.mjs"></script>
+  <script type="module" src="./app.mjs?v=3"></script>
 </body>
 </html>
