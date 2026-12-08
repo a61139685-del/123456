@@ -1,5 +1,5 @@
-import { PLAYER_X } from './game.mjs?v=4';
-import { SPIRITS } from './levels.mjs?v=4';
+import { PLAYER_X } from './game.mjs?v=5';
+import { SPIRITS } from './levels.mjs?v=5';
 
 const W = 480, H = 255;
 const mutedMotion = matchMedia('(prefers-reduced-motion: reduce)');

@@ -1,6 +1,6 @@
-import { ACTIONS, SPIRITS, STAGES } from './levels.mjs?v=4';
-import { COMBO_SECONDS, Quest, MAX_HEARTS } from './game.mjs?v=4';
-import { Scene } from './scene.mjs?v=4';
+import { ACTIONS, SPIRITS, STAGES } from './levels.mjs?v=5';
+import { COMBO_SECONDS, Quest, MAX_HEARTS } from './game.mjs?v=5';
+import { Scene } from './scene.mjs?v=5';
 import { CALIBRATION, FaceCamera } from './camera.mjs';
 import { Sound } from './audio.mjs?v=4';
 
@@ -23,6 +23,8 @@ const coarsePointer = matchMedia('(pointer: coarse)');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const demoFromURL = new URLSearchParams(location.search).get('demo') === '1';
 const SCORE_KEY = 'face-quest-scores-v1';
+const SHORT_ROUTE_SCORE_KEY = 'face-quest-short-route-scores-v1';
+const compareScores = (a, b) => a.seconds - b.seconds || b.gems - a.gems;
 const STAGE_MUSIC = ['meadow', 'forest', 'castle'];
 const timeText = time => {
   const seconds = Math.floor(time);
@@ -37,7 +39,7 @@ let introStarted = 0;
 let introIndex = -1;
 let cameraError = '';
 let photoNote = '';
-let scoreTab = demo;
+let scoreTab = demo ? 'demo' : 'standard';
 let resultSaved = false;
 let overlayKey = '';
 let savedFocus = null;
@@ -61,9 +63,9 @@ const quest = new Quest((kind, data) => {
   }
 });
 
-function scores() {
+function scores(key) {
   try {
-    const data = JSON.parse(localStorage.getItem(SCORE_KEY) || '[]');
+    const data = JSON.parse(localStorage.getItem(key) || '[]');
     if (!Array.isArray(data)) return [];
     return data.filter(entry => entry && Number.isFinite(entry.seconds) && Number.isFinite(entry.gems) &&
       Number.isFinite(entry.retries) && typeof entry.demo === 'boolean' && Object.hasOwn(methodText, entry.method));
@@ -75,15 +77,17 @@ function scores() {
 function addScore() {
   if (resultSaved) return;
   resultSaved = true;
-  const entries = scores();
+  const key = quest.demo ? SCORE_KEY : SHORT_ROUTE_SCORE_KEY;
+  const existing = scores(key);
+  const entries = existing.filter(entry => entry.demo === quest.demo);
   entries.push({
     seconds: Math.round(quest.elapsed * 100) / 100,
     gems: quest.gems, method: quest.method, retries: quest.retries, demo: quest.demo,
     rescued: quest.savedSpirits.size, combo: quest.bestCombo,
   });
-  const sorted = entries.sort((first, second) => first.seconds - second.seconds || second.gems - first.gems);
-  const limited = [...sorted.filter(entry => !entry.demo).slice(0, 5), ...sorted.filter(entry => entry.demo).slice(0, 5)];
-  try { localStorage.setItem(SCORE_KEY, JSON.stringify(limited)); } catch {}
+  const legacy = quest.demo ? existing.filter(entry => !entry.demo) : [];
+  const limited = [...legacy, ...entries.sort(compareScores).slice(0, 5)];
+  try { localStorage.setItem(key, JSON.stringify(limited)); } catch {}
 }
 
 function button(label, action, className = 'primary') {
@@ -276,7 +280,7 @@ function showDialog(kind) {
   if (['run', 'boss', 'countdown'].includes(quest.state)) quest.pause();
   let content;
   if (kind === 'scores') {
-    scoreTab = demo;
+    scoreTab = demo ? 'demo' : 'standard';
     content = '<div id="scores-content"></div>';
   } else {
     content = `<div class="dialog-body">
@@ -288,7 +292,7 @@ function showDialog(kind) {
       <p>路上每關有一隻泡泡精靈。跳起救芽芽，發射星光救火花，加速穿過泡泡救歪歪。每救一隻，就有一個泡泡護盾替你擋一次傷害。</p>
       <p>趁連擊條用完前接著撿星光。5 連擊起，每顆值 2 點。10 連擊起，每顆值 3 點。</p>
       <p>踩到紫色彈簧時跳躍，就能登上二樓。跟著箭頭再跳一次拿寶箱。森林的跳台會碎掉，城堡的金色彈簧能把你彈上高塔。</p>
-      <p>正式路線速度較快，有更長的坑洞和雙重藤蔓。魔王會連續出題，最後一張牌仍需維持微笑三秒。第一次玩可以從快速展示模式開始。</p>
+      <p>精簡後的正式路線集中在長坑洞、窄跳台和雙重藤蔓。魔王會連續出題，最後一張牌需維持微笑三秒。第一次玩可以從快速展示模式開始。</p>
       <p>用 <kbd>Esc</kbd> 暫停。右上方的 <kbd>BGM</kbd> 可以單獨開關背景音樂。</p>
       <p>鏡頭畫面與頭像在裝置上處理。排行榜儲存在目前的瀏覽器。</p>
     </div>`;
@@ -299,9 +303,16 @@ function showDialog(kind) {
 }
 
 function updateScores() {
-  const entries = scores().filter(entry => entry.demo === scoreTab)
-    .sort((first, second) => first.seconds - second.seconds || second.gems - first.gems).slice(0, 5);
-  const tabs = `<div class="score-tabs"><button type="button" data-score-tab="standard" aria-pressed="${!scoreTab}">正式路線</button><button type="button" data-score-tab="demo" aria-pressed="${scoreTab}">快速展示</button></div>`;
+  const original = scores(SCORE_KEY);
+  const previousRuns = original.filter(entry => !entry.demo);
+  const groups = [
+    { id: 'standard', title: '正式路線', entries: scores(SHORT_ROUTE_SCORE_KEY) },
+    { id: 'demo', title: '快速展示', entries: original.filter(entry => entry.demo) },
+  ];
+  if (previousRuns.length) groups.push({ id: 'legacy', title: '舊版路線', entries: previousRuns });
+  const entries = (groups.find(group => group.id === scoreTab) ?? groups[0]).entries.sort(compareScores).slice(0, 5);
+  const tabs = `<div class="score-tabs">${groups.map(group =>
+    `<button type="button" data-score-tab="${group.id}" aria-pressed="${scoreTab === group.id}">${group.title}</button>`).join('')}</div>`;
   const rows = entries.map((entry, index) =>
     `<tr><td>${index + 1}</td><td>${timeText(entry.seconds)}</td><td>${entry.gems}</td><td>${Number.isInteger(entry.rescued) ? entry.rescued : '—'}</td><td>${methodText[entry.method]}</td><td>${entry.retries}</td></tr>`).join('');
   byId('scores-content').innerHTML = tabs + (rows
@@ -313,7 +324,7 @@ dialog.addEventListener('click', event => {
   if (event.target.closest('[data-dialog-close]')) dialog.close();
   const tab = event.target.closest('[data-score-tab]');
   if (tab) {
-    scoreTab = tab.dataset.scoreTab === 'demo';
+    scoreTab = tab.dataset.scoreTab;
     updateScores();
     dialog.querySelector('[aria-pressed="true"]')?.focus();
   }

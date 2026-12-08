@@ -1,4 +1,4 @@
-import { BOSS_ROUNDS, STANDARD_BOSS_ROUNDS, buildStage } from './levels.mjs?v=4';
+import { BOSS_ROUNDS, STANDARD_BOSS_ROUNDS, buildStage } from './levels.mjs?v=5';
 
 export const PLAYER_X = 257;
 export const MAX_HEARTS = 4;
