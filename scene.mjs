@@ -349,7 +349,9 @@ function gateway(g,x,y,level,time) {
   sparkle(g,x,y-28,9,p.glow);
 }
 
-function avatar(g,x,y,{ size=1,time=0,run=false,air=false,boost=false,smile=false,avatarImage=null,sleep=false }={}) {
+const LOCAL_COLORS = { main: '#87e0c9', light: '#caf9d5', scarf: '#ee77ac' };
+
+function avatar(g,x,y,{ size=1,time=0,run=false,air=false,boost=false,smile=false,avatarImage=null,sleep=false,colors=LOCAL_COLORS }={}) {
   const hop = run && !air ? Math.sin(time*(boost?25:17))*1.7 : 0;
   g.save();
   g.translate(Math.round(x),Math.round(y+hop));
@@ -364,15 +366,15 @@ function avatar(g,x,y,{ size=1,time=0,run=false,air=false,boost=false,smile=fals
   }
   const flow = Math.sin(time*8);
   polygon(g,'#663271',[[-9,-24],[-25,-24+flow],[-33-(boost?8:0),-19+flow*2],[-24,-14+flow],[-10,-16]]);
-  polygon(g,'#ee77ac',[[-11,-23],[-25,-22+flow],[-34-(boost?6:0),-18+flow*2],[-22,-17+flow],[-10,-19]]);
+  polygon(g,colors.scarf,[[-11,-23],[-25,-22+flow],[-34-(boost?6:0),-18+flow*2],[-22,-17+flow],[-10,-19]]);
   rect(g, run ? -11+flow*3 : -11,-6,9,8,'#305861');
   rect(g, run ? 3-flow*4 : 3,-6-(air?3:0),9,8,'#305861');
   rect(g, run ? -11+flow*3 : -11,-2,8,3,'#e5ffda');
   rect(g, run ? 3-flow*4 : 3,-2-(air?3:0),8,3,'#e5ffda');
   const body=[[-13,-39],[-8,-43],[8,-43],[14,-39],[17,-33],[17,-15],[12,-8],[4,-5],[-7,-6],[-14,-10],[-18,-18],[-18,-33]];
   polygon(g,'#213452',body.map(([px,py])=>[px*1.12,py-1]));
-  polygon(g,'#87e0c9',body);
-  polygon(g,'#caf9d5',[[-14,-30],[-11,-38],[-5,-41],[7,-41],[13,-37],[15,-29],[12,-15],[6,-11],[-5,-11],[-12,-15]]);
+  polygon(g,colors.main,body);
+  polygon(g,colors.light,[[-14,-30],[-11,-38],[-5,-41],[7,-41],[13,-37],[15,-29],[12,-15],[6,-11],[-5,-11],[-12,-15]]);
   if (avatarImage) {
     g.save();
     g.beginPath();
@@ -398,6 +400,25 @@ function avatar(g,x,y,{ size=1,time=0,run=false,air=false,boost=false,smile=fals
   rect(g,-10,-13,17,4,'#ee7aa8');
   rect(g,-10,-10,17,2,'#a04982');
   circle(g,6,-10,2,'#ffde9e');
+  g.restore();
+}
+
+function drawPeer(g, peer, ownX, camera, time) {
+  const x = peer.x / 2 - camera;
+  const y = peer.y / 2;
+  if (x < -30 || x > W + 28 || y < -15 || y > H + 35) return;
+  const visibleX = Math.abs(x - ownX) < 13 ? ownX + 16 : x;
+  avatar(g, visibleX, y, {
+    size: .86, time, run: peer.state === 'run' && !mutedMotion.matches,
+    air: peer.air === true, boost: peer.boost === true, colors: peer.colors,
+  });
+  rect(g, visibleX - 16, y - 49, 32, 11, '#1c1737e8');
+  rect(g, visibleX - 16, y - 39, 32, 1, peer.colors.main);
+  g.save();
+  g.fillStyle = peer.colors.light;
+  g.font = 'bold 8px monospace';
+  g.textAlign = 'center';
+  g.fillText(`#${peer.label}`, visibleX, y - 41);
   g.restore();
 }
 
@@ -498,7 +519,7 @@ export class Scene {
     this.photo = null;
   }
 
-  draw(quest,time,landing) {
+  draw(quest,time,landing,peers=[]) {
     const g=this.g;
     const player=PLAYER_X/2;
     const home=landing;
@@ -564,6 +585,7 @@ export class Scene {
         rect(g,x,134+grass[i][1]*95,12+grass[i][2]*23,1,'#dcfff45a');
       }
     }
+    for (const peer of peers) drawPeer(g, peer, player, camera, time);
     const bossX=player+180;
     SPIRITS.filter(spirit => quest.savedSpirits.has(spirit.id)).forEach((companion, index) => {
       const x = won ? bossX - 75 + index * 75 : player - 34 - index * 17;

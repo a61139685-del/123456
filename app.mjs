@@ -1,8 +1,9 @@
 import { ACTIONS, SPIRITS, STAGES } from './levels.mjs?v=5';
 import { COMBO_SECONDS, Quest, MAX_HEARTS } from './game.mjs?v=5';
-import { Scene } from './scene.mjs?v=5';
+import { Scene } from './scene.mjs?v=6';
 import { CALIBRATION, FaceCamera } from './camera.mjs';
 import { Sound } from './audio.mjs?v=4';
+import { OnlineRoom, randomCode } from './multiplayer.mjs?v=6';
 
 const byId = id => document.getElementById(id);
 const overlay = byId('screen-overlay');
@@ -14,6 +15,7 @@ const comboHUD = byId('combo-hud');
 const camera = new FaceCamera(byId('camera-video'));
 const scene = new Scene(byId('game'));
 const sound = new Sound();
+const multiplayer = new OnlineRoom();
 const pressed = new Set();
 const tapped = new Set();
 const touches = new Map();
@@ -31,6 +33,14 @@ const timeText = time => {
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 };
 const methodText = { camera: '鏡頭', keyboard: '鍵盤', touch: '觸控', mixed: '混合' };
+const NETWORK_STATES = {
+  countdown: 'countdown', run: 'run', paused: 'pause', between: 'between',
+  boss: 'boss', victory: 'finish', failed: 'retry',
+};
+const PLAYER_STATUS = {
+  countdown: '準備起跑', pause: '暫停中', between: '關卡完成', boss: '挑戰魔王',
+  finish: '已通關', retry: '準備再試',
+};
 
 let demo = demoFromURL;
 let front = 'home';
@@ -49,9 +59,12 @@ let bossKey = '';
 let rescueKey = '';
 let cueKey = '';
 let comboKey = '';
+let onlineKey = '';
+let finishUntil = 0;
 
 const quest = new Quest((kind, data) => {
   if (kind === 'victory') {
+    finishUntil = performance.now() + 12000;
     addScore();
     camera.stop();
   }
@@ -294,6 +307,7 @@ function showDialog(kind) {
       <p>踩到紫色彈簧時跳躍，就能登上二樓。跟著箭頭再跳一次拿寶箱。森林的跳台會碎掉，城堡的金色彈簧能把你彈上高塔。</p>
       <p>精簡後的正式路線集中在長坑洞、窄跳台和雙重藤蔓。魔王會連續出題，最後一張牌需維持微笑三秒。第一次玩可以從快速展示模式開始。</p>
       <p>用 <kbd>Esc</kbd> 暫停。右上方的 <kbd>BGM</kbd> 可以單獨開關背景音樂。</p>
+      <p>網頁版會顯示同房玩家。要在場景裡看到彼此，請選相同路線並跑到同一關。也可以建立朋友房，把房間連結分享給同學。角色會以匿名編號顯示。</p>
       <p>鏡頭畫面與頭像在裝置上處理。排行榜儲存在目前的瀏覽器。</p>
     </div>`;
   }
@@ -383,9 +397,11 @@ window.addEventListener('blur', () => {
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && !front) quest.pause();
+  if (document.hidden) multiplayer.leave();
   updateMusic();
 });
 window.addEventListener('pagehide', () => {
+  multiplayer.leave();
   camera.stop();
   sound.updateMusic(null);
   if (!front) {
@@ -633,6 +649,90 @@ function updateMusic() {
   sound.updateMusic(track);
 }
 
+function roomAddress(room) {
+  const url = new URL(location.href);
+  if (room === 'lobby') url.searchParams.delete('room');
+  else url.searchParams.set('room', room);
+  if (demo) url.searchParams.set('demo', '1');
+  else url.searchParams.delete('demo');
+  history.replaceState(null, '', url);
+  multiplayer.move(room);
+  return url.href;
+}
+
+function showRoomMessage(message) {
+  const item = byId('room-message');
+  item.textContent = message;
+  item.hidden = !message;
+}
+
+byId('room-invite').addEventListener('click', async () => {
+  const room = multiplayer.room === 'lobby' ? randomCode(10) : multiplayer.room;
+  const address = roomAddress(room);
+  try {
+    await navigator.clipboard.writeText(address);
+    showRoomMessage('房間連結已複製。');
+  } catch {
+    showRoomMessage('朋友房已開啟，可以分享網址列的連結。');
+  }
+});
+byId('room-lobby').addEventListener('click', () => {
+  roomAddress('lobby');
+  showRoomMessage('');
+});
+
+function playerSnapshot(now) {
+  const state = NETWORK_STATES[quest.state];
+  if (front || !state || (state === 'finish' && now > finishUntil)) return null;
+  return {
+    stage: quest.index, demo: quest.demo, state,
+    x: Math.round(quest.x), y: Math.round(quest.y), progress: Math.round(quest.progress * 100),
+    air: !quest.grounded, boost: Boolean(quest.inputs.tilt),
+  };
+}
+
+function updateOnlinePanel() {
+  const { peers, room, more, status } = multiplayer;
+  const players = [...peers.values()];
+  const roomName = room === 'lobby' ? '公開房' : '朋友房';
+  const signature = [status, room, more, ...players.map(player =>
+    `${player.id}:${player.demo}:${player.stage}:${player.progress}:${player.state}`)].join('/');
+  if (signature === onlineKey) return;
+  onlineKey = signature;
+  const ready = status === 'ready';
+  const statusLabel = {
+    local: '單人遊玩', connecting: '正在連線', offline: '連線中斷',
+    ready: `${roomName} · ${players.length}${more ? '+' : ''} 位其他玩家`,
+  };
+  const statusItem = byId('online-status');
+  if (statusItem.textContent !== statusLabel[status]) statusItem.textContent = statusLabel[status];
+  statusItem.dataset.ready = String(ready);
+  const empty = byId('online-empty');
+  empty.hidden = ready && players.length > 0;
+  empty.textContent = {
+    local: '開啟公開網頁版即可連線。',
+    connecting: '正在查看房間裡的玩家…',
+    offline: '可以繼續遊玩，稍後會自動重試。',
+    ready: '目前還沒有其他人在跑。',
+  }[status];
+  byId('online-tools').hidden = !multiplayer.endpoint;
+  byId('room-lobby').hidden = room === 'lobby';
+  byId('room-invite').textContent = room === 'lobby' ? '建立朋友房' : '複製房間連結';
+  const roster = byId('online-players');
+  roster.hidden = !ready || players.length === 0;
+  roster.replaceChildren(...players.map(player => {
+    const row = document.createElement('li');
+    const name = document.createElement('strong');
+    const location = document.createElement('span');
+    name.style.setProperty('--peer', player.colors.main);
+    name.textContent = `玩家 ${player.label}`;
+    const activity = PLAYER_STATUS[player.state] || `${player.progress}%`;
+    location.textContent = `${player.demo ? '展示 · ' : ''}${STAGES[player.stage].name} ${activity}`;
+    row.append(name, location);
+    return row;
+  }));
+}
+
 function frame(now) {
   const frameTime = now - previousTime;
   const dt = Math.min(.06, frameTime / 1000);
@@ -648,7 +748,10 @@ function frame(now) {
   updateHUD(now, input);
   updateBoss();
   updateMusic();
-  scene.draw(quest, reducedMotion.matches ? 1.2 : now / 1000, Boolean(front));
+  if (!document.hidden) multiplayer.tick(now, playerSnapshot(now));
+  updateOnlinePanel();
+  const peers = front ? [] : multiplayer.nearby(now, quest.index, quest.demo, quest.x);
+  scene.draw(quest, reducedMotion.matches ? 1.2 : now / 1000, Boolean(front), peers);
   requestAnimationFrame(frame);
 }
 
