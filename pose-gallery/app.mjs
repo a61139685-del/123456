@@ -1,6 +1,8 @@
+import { galleryAudio } from "./audio.mjs";
 import { demoPose, ease, mirroredPoints, prepare, Round } from "./pose.mjs";
 
 const el = Object.fromEntries([...document.querySelectorAll("[id]")].map(node => [node.id, node]));
+const audio = galleryAudio(el.musicSetting, el.effectsSetting);
 const works = prepare(await (await fetch("./works.json")).json());
 const { canvas, video } = el;
 const ctx = canvas.getContext("2d", { alpha: false });
@@ -28,6 +30,7 @@ function release() {
 }
 
 function entry() {
+  audio.stop();
   release();
   reset();
   el.mode.textContent = "互動展台";
@@ -39,6 +42,7 @@ function entry() {
 function setup(kind) {
   release();
   mode = kind;
+  audio.start();
   pose = null;
   reset();
   el.entry.hidden = el.cover.hidden = true;
@@ -128,12 +132,14 @@ function reset() {
 
 function next() {
   if (!art || !mode) return;
+  audio.play("next");
   if (mode === "demo") demoIndex = (demoIndex + 1) % works.length;
   reset();
 }
 
 function reveal(match) {
   art = match.art;
+  audio.play("match");
   const selected = art;
   el.step.textContent = "找到最像的作品";
   el.title.textContent = art.title;
@@ -171,6 +177,7 @@ function reveal(match) {
 function choose(i) {
   if (!art || answer !== null) return;
   answer = i;
+  audio.play(i === art.answer ? "correct" : "reveal");
   [...el.choices.children].forEach((button, index) => {
     button.disabled = true;
     if (index === art.answer) button.classList.add("good");

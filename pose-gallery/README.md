@@ -8,3 +8,7 @@
 - 可用 `python -m http.server 8000` 在本機執行。用瀏覽器開啟 http://localhost:8000/。
 
 作品資訊與來源連結記錄於 works.json。MediaPipe Tasks Vision 版本為 0.10.22-rc.20250304，套件授權位於 vendor/LICENSE-MediaPipe.txt。姿勢模型採用 MediaPipe Pose Landmarker Lite。GalleryTC.otf 是 Noto Sans CJK TC 的子集，授權位於 assets/FONT-LICENSE.txt。
+
+## 音樂與音效
+
+背景音樂為巴赫《C 大調前奏曲》（BWV 846）。此版本利用軟體合成鋼琴，樂譜與 MIDI 來自 [Mutopia Project 的公有領域版本](https://www.mutopiaproject.org/ftp/BachJS/BWV846/wtk1-prelude1/wtk1-prelude1.ly)。配對、作答和切換下一輪的音效由 Web Audio 即時合成。兩個開關各自記住上次設定。開始鏡頭或示範後，網站才播放音樂。

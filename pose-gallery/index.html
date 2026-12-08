@@ -6,10 +6,21 @@
   <meta name="description" content="做一個姿勢，從 20 幅原畫找出最像的一幅，然後看畫解謎。">
   <meta name="theme-color" content="#14241e">
   <title>名畫姿勢美術館</title>
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./style.css?v=audio1">
 </head>
 <body>
-  <header class="site-head"><div class="emblem" aria-hidden="true">◈</div><h1>名畫姿勢美術館</h1><p>20 幅作品</p></header>
+  <header class="site-head"><div class="emblem" aria-hidden="true">◈</div><h1>名畫姿勢美術館</h1><p>20 幅作品</p>
+    <div class="sound-controls" role="group" aria-label="聲音設定">
+      <button id="musicSetting" type="button" aria-pressed="true" title="巴赫《C 大調前奏曲》">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13M9 18c0 1.1-1.3 2-3 2s-3-.9-3-2 1.3-2 3-2 3 .9 3 2Zm11-2c0 1.1-1.3 2-3 2s-3-.9-3-2 1.3-2 3-2 3 .9 3 2Z"/></svg>
+        背景音樂
+      </button>
+      <button id="effectsSetting" type="button" aria-pressed="true">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4V5Zm4 4a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></svg>
+        音效
+      </button>
+    </div>
+  </header>
   <main>
     <section class="stage" aria-label="互動展台">
       <div class="stage-head"><span id="mode">互動展台</span><button id="view" class="quiet" type="button" hidden>看原畫 <kbd>E</kbd></button></div>
@@ -43,6 +54,6 @@
       <a id="source" class="source" target="_blank" rel="noopener noreferrer" hidden>查看作品來源</a>
     </section>
   </main>
-  <script type="module" src="./app.mjs"></script>
+  <script type="module" src="./app.mjs?v=audio1"></script>
 </body>
 </html>
