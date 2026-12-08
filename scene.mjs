@@ -1,5 +1,5 @@
-import { PLAYER_X } from './game.mjs';
-import { SPIRITS } from './levels.mjs';
+import { PLAYER_X } from './game.mjs?v=4';
+import { SPIRITS } from './levels.mjs?v=4';
 
 const W = 480, H = 255;
 const mutedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -222,6 +222,81 @@ function gem(g,x,y, time) {
   rect(g,x-1,y-2,1,2,'#fff8e0');
 }
 
+function upperLedge(g, left, right, y, palette, breakable, cracks) {
+  if (right < 0 || left > W || cracks >= 1) return;
+  const width = right - left;
+  const worn = cracks > 0;
+  g.save();
+  if (worn) g.globalAlpha = 1 - cracks * .53;
+  rect(g, left + 3, y + 4, width - 6, 15, '#261d38');
+  rect(g, left, y, width, 5, worn ? '#ffc1a0' : palette.grass);
+  rect(g, left + 3, y + 6, width - 6, 8, palette.soil);
+  for (let x = left + 10; x < right - 4; x += 17) {
+    rect(g, x, y + 7, 5, 2, worn ? '#fec69a' : palette.hill);
+    polygon(g, palette.bank, [[x - 4, y + 14], [x + 4, y + 14], [x + 1, y + 21]]);
+  }
+  if (breakable) {
+    for (let mark = 0; mark < 3; ++mark) {
+      const x = left + width * ((mark + 1) / 4);
+      polygon(g, worn ? '#52283e' : '#76476b', [[x, y - 1], [x + 5, y + 5], [x + 1, y + 10],
+        [x + 4, y + 15], [x - 2, y + 11], [x + 1, y + 5]]);
+    }
+  }
+  g.restore();
+}
+
+function springArt(g, x, y, pad, higher, bright, time) {
+  if (x < -42 || x > W + 42) return;
+  const springColor = higher ? '#ffe4a0' : '#dab8ff';
+  const half = pad.radius / 2;
+  rect(g, x - half, y - 3, half * 2, 5, '#422a61');
+  rect(g, x - half + 3, y - 4, half * 2 - 6, 2, springColor);
+  rect(g, x - 10, y - 9, 20, 3, springColor);
+  rect(g, x - 2, y - 6, 4, 2, '#fdf2ff');
+  const lift = mutedMotion.matches ? 0 : Math.sin(time * 5) * 2;
+  const tip = y - 19 + lift;
+  g.save();
+  g.globalAlpha = bright ? 1 : .72;
+  polygon(g, springColor, [[x, tip - 7], [x + 9, tip + 1], [x + 3, tip + 1],
+    [x + 3, tip + 6], [x - 3, tip + 6], [x - 3, tip + 1], [x - 9, tip + 1]]);
+  g.restore();
+}
+
+function chestArt(g, x, y, opened, time) {
+  if (x < -24 || x > W + 24) return;
+  const glow = '#ffe69e';
+  rect(g, x - 11, y - 12, 22, 12, '#5c3b57');
+  rect(g, x - 9, y - 8, 18, 6, opened ? '#7d576b' : '#d18363');
+  if (opened) {
+    polygon(g, '#986c88', [[x - 11, y - 12], [x - 15, y - 21], [x + 7, y - 21], [x + 11, y - 12]]);
+    rect(g, x - 9, y - 12, 18, 3, '#32213a');
+  } else {
+    rect(g, x - 11, y - 14, 22, 5, '#f0a774');
+    rect(g, x - 8, y - 16, 16, 2, glow);
+    rect(g, x - 2, y - 11, 4, 6, glow);
+    sparkle(g, x + 9, y - 22 + Math.sin(time * 4) * 2, 5, glow);
+  }
+}
+
+function drawUpperRoute(g, quest, camera, palette, time) {
+  const { first, balcony, springs, chest, jumpAt } = quest.stage.upper;
+  for (const floor of [first, balcony]) {
+    upperLedge(g, floor.x / 2 - camera, floor.end / 2 - camera, floor.y / 2,
+      palette, floor.kind === 'crumble', quest.crumbleProgress(floor));
+  }
+  for (const pad of springs) {
+    springArt(g, pad.x / 2 - camera, pad.floor.y / 2, pad, pad.floor === first,
+      quest.grounded && quest.support === pad.floor && Math.abs(quest.x - pad.x) <= pad.radius, time);
+  }
+  const arrow = jumpAt / 2 - camera;
+  if (springs.length === 1 && quest.crumbleProgress(first) < 1 && arrow > -14 && arrow < W + 14) {
+    const y = first.y / 2 - 9;
+    polygon(g, '#fff0be', [[arrow - 9, y + 5], [arrow + 2, y - 6], [arrow - 3, y - 6],
+      [arrow + 7, y - 9], [arrow + 6, y + 2], [arrow + 5, y - 3], [arrow - 6, y + 8]]);
+  }
+  chestArt(g, chest.x / 2 - camera, balcony.y / 2, quest.skyChests.has(quest.index), time);
+}
+
 function bubbleRing(g, x, y, size, tint) {
   circle(g, x, y, size, '#253652ad');
   g.strokeStyle = tint;
@@ -404,7 +479,7 @@ function effects(g,quest,camera,player,bossX) {
     } else {
       const final=effect.kind==='final';
       const palette=effect.kind==='hurt'?['#ff8ab5','#fff1fb']:['#fff0a6','#a9ffe0','#f0b6ef'];
-      const broad = ['combo', 'rescue', 'shield'].includes(effect.kind);
+      const broad = ['combo', 'rescue', 'shield', 'spring', 'chest'].includes(effect.kind);
       const count=final?27:broad?17:7;
       for(let i=0;i<count;i++){
         const angle=i*2.399;
@@ -452,6 +527,7 @@ export class Scene {
     for(const platform of quest.stage.platforms) {
       ledge(g,platform.x/2-camera,platform.end/2-camera,platform.y/2,p,camera);
     }
+    if (quest.stage.upper) drawUpperRoute(g, quest, camera, p, time);
     for(const item of quest.stage.flags){
       const x=item.x/2-camera;
       if(x>-26&&x<W+26) flag(g,x,item.y/2,item.index<=quest.checkpoint.index,time);

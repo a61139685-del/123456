@@ -7,7 +7,7 @@
   <meta name="description" content="用歪頭、張嘴和微笑控制小圓，找回表情王國的笑容。">
   <title>臉跑帶跳 · Face Quest</title>
   <link rel="icon" href="./assets/icon.png">
-  <link rel="stylesheet" href="./style.css?v=3">
+  <link rel="stylesheet" href="./style.css?v=4">
 </head>
 <body>
   <header class="topbar">
@@ -78,7 +78,10 @@
         <div class="rescue-book">
           <div class="input-heading"><span>表情精靈</span><span id="rescue-total">0 / 3</span></div>
           <div id="spirit-list" class="spirit-list" aria-label="精靈救援進度"></div>
-          <p id="shield-count" class="shield-count"><span class="shield-dot" aria-hidden="true"></span><span>泡泡護盾 0</span></p>
+          <div class="reward-counts">
+            <p id="shield-count" class="shield-count"><span class="shield-dot" aria-hidden="true"></span><span>泡泡護盾 0</span></p>
+            <p id="chest-count" class="chest-count"><span aria-hidden="true">✦</span><span>寶箱 0 / 3</span></p>
+          </div>
         </div>
       </aside>
     </div>
@@ -105,6 +108,6 @@
       <button type="button" class="text-button demo-button" data-action="demo" aria-pressed="false">快速展示模式 <span aria-hidden="true">›</span></button>
     </div>
   </template>
-  <script type="module" src="./app.mjs?v=3"></script>
+  <script type="module" src="./app.mjs?v=4"></script>
 </body>
 </html>

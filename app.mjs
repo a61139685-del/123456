@@ -1,8 +1,8 @@
-import { ACTIONS, SPIRITS, STAGES } from './levels.mjs?v=3';
-import { COMBO_SECONDS, Quest, MAX_HEARTS } from './game.mjs?v=3';
-import { Scene } from './scene.mjs';
+import { ACTIONS, SPIRITS, STAGES } from './levels.mjs?v=4';
+import { COMBO_SECONDS, Quest, MAX_HEARTS } from './game.mjs?v=4';
+import { Scene } from './scene.mjs?v=4';
 import { CALIBRATION, FaceCamera } from './camera.mjs';
-import { Sound } from './audio.mjs?v=3';
+import { Sound } from './audio.mjs?v=4';
 
 const byId = id => document.getElementById(id);
 const overlay = byId('screen-overlay');
@@ -153,7 +153,7 @@ function updateOverlay(force = false) {
       const ending = fullRescue ? '三隻精靈用自己的表情，教魔王重新笑了起來。' : '原來魔王只是忘了怎麼笑。你把表情還給了大家。';
       overlay.innerHTML = card(fullRescue ? '全員救出' : '冒險完成', '王國又笑了！', ending,
         button('再玩一次', 'home') + button('查看排行', 'scores', 'secondary'),
-        `<div class="result-stats"><span>時間 ${timeText(quest.elapsed)}</span><span>星光 ${quest.gems}</span><span>續關 ${quest.retries}</span><span>精靈 ${quest.savedSpirits.size} / ${SPIRITS.length}</span><span>最高 ${quest.bestCombo} 連擊</span></div>`);
+        `<div class="result-stats"><span>時間 ${timeText(quest.elapsed)}</span><span>星光 ${quest.gems}</span><span>續關 ${quest.retries}</span><span>精靈 ${quest.savedSpirits.size} / ${SPIRITS.length}</span><span>寶箱 ${quest.skyChests.size} / ${STAGES.length}</span><span>最高 ${quest.bestCombo} 連擊</span></div>`);
     }
   }
   if (focusInOverlay || ['between', 'paused', 'failed', 'victory'].includes(quest.state)) {
@@ -287,6 +287,7 @@ function showDialog(kind) {
       <li>Boss 前補滿生命。依亮起的提示做表情，最後維持微笑或按住 <kbd>X</kbd> 三秒。</li></ul>
       <p>路上每關有一隻泡泡精靈。跳起救芽芽，發射星光救火花，加速穿過泡泡救歪歪。每救一隻，就有一個泡泡護盾替你擋一次傷害。</p>
       <p>趁連擊條用完前接著撿星光。5 連擊起，每顆值 2 點。10 連擊起，每顆值 3 點。</p>
+      <p>踩到紫色彈簧時跳躍，就能登上二樓。跟著箭頭再跳一次拿寶箱。森林的跳台會碎掉，城堡的金色彈簧能把你彈上高塔。</p>
       <p>正式路線速度較快，有更長的坑洞和雙重藤蔓。魔王會連續出題，最後一張牌仍需維持微笑三秒。第一次玩可以從快速展示模式開始。</p>
       <p>用 <kbd>Esc</kbd> 暫停。右上方的 <kbd>BGM</kbd> 可以單獨開關背景音樂。</p>
       <p>鏡頭畫面與頭像在裝置上處理。排行榜儲存在目前的瀏覽器。</p>
@@ -458,7 +459,7 @@ function updateFront(now) {
 
 function updateRescues(active) {
   const rescued = SPIRITS.map(spirit => quest.savedSpirits.has(spirit.id));
-  const key = `${rescued}/${quest.shields}`;
+  const key = `${rescued}/${quest.shields}/${quest.skyChests.size}`;
   if (key !== rescueKey) {
     rescueKey = key;
     byId('rescue-total').textContent = `${quest.savedSpirits.size} / ${SPIRITS.length}`;
@@ -469,6 +470,7 @@ function updateRescues(active) {
     }).join('');
     byId('shield-count').lastElementChild.textContent = `泡泡護盾 ${quest.shields}`;
     byId('shield-count').classList.toggle('charged', quest.shields > 0);
+    byId('chest-count').lastElementChild.textContent = `寶箱 ${quest.skyChests.size} / ${STAGES.length}`;
   }
 
   const running = active && quest.state === 'run';
@@ -561,7 +563,9 @@ function updateHUD(now, inputs) {
 
   byId('touch-controls').hidden = !(coarsePointer.matches && method !== 'camera' &&
     ['run', 'boss', 'countdown'].includes(quest.state));
-  const visibleHint = active && quest.state === 'run' && quest.hintTime > 0 ? quest.hint : '';
+  const visibleHint = active && quest.state === 'run'
+    ? quest.upperHint || (quest.hintTime > 0 ? quest.hint : '')
+    : '';
   hint.hidden = !visibleHint;
   if (hint.textContent !== visibleHint) hint.textContent = visibleHint;
   updateRescues(active);

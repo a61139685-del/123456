@@ -1,9 +1,10 @@
-import { BOSS_ROUNDS, STANDARD_BOSS_ROUNDS, buildStage } from './levels.mjs?v=3';
+import { BOSS_ROUNDS, STANDARD_BOSS_ROUNDS, buildStage } from './levels.mjs?v=4';
 
 export const PLAYER_X = 257;
 export const MAX_HEARTS = 4;
 export const COMBO_SECONDS = 1.85;
 const GRAVITY = 1350;
+const CRUMBLE_SECONDS = .67;
 const IDLE_INPUT = Object.freeze({ tilt: false, jump: false, smile: false });
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
@@ -24,6 +25,7 @@ export class Quest {
     this.retries = 0;
     this.shields = 0;
     this.savedSpirits = new Set();
+    this.skyChests = new Set();
     this.bestCombo = 0;
     this.loadStage(0);
   }
@@ -44,6 +46,8 @@ export class Quest {
     this.vy = 0;
     this.speed = this.stage.speed;
     this.grounded = true;
+    this.support = this.stage.platforms[this.checkpoint.index];
+    this.crumbleEnds = new Map();
     this.coyote = 0;
     this.buffer = 0;
     this.invincible = 0;
@@ -125,6 +129,31 @@ export class Quest {
     if (this.combo >= 10) return 3;
     if (this.combo >= 5) return 2;
     return 1;
+  }
+
+  crumbleProgress(floor) {
+    const remaining = (this.crumbleEnds.get(floor) ?? Infinity) - this.elapsed;
+    return clamp(1 - remaining / CRUMBLE_SECONDS, 0, 1);
+  }
+
+  get upperHint() {
+    if (!this.grounded || this.skyChests.has(this.index)) return '';
+    const { first, springs, jumpAt } = this.stage.upper;
+    const spring = springs.find(pad => pad.floor === this.support &&
+      pad.x - this.x >= -pad.radius && pad.x - this.x < 190);
+    if (spring) {
+      if (spring.x - this.x > spring.radius) {
+        return spring.floor === first ? '前面是金色彈簧，踩上再跳！' : '想上二樓？靠近紫色彈簧再跳。';
+      }
+      return spring.floor === first ? '踏上金色彈簧，現在跳向高塔！' : '踩到彈簧了，現在跳上二樓！';
+    }
+    if (this.support === first) {
+      if (first.kind === 'crumble') {
+        return this.x >= jumpAt - 29 ? '跳台要碎了！跳向前方寶箱。' : '裂紋跳台踩久會碎，跟著箭頭跳！';
+      }
+      if (springs.length === 1 && this.x >= jumpAt - 29) return '沿箭頭再跳一次，前面有寶箱！';
+    }
+    return '';
   }
 
   rescue(spirit) {
@@ -235,18 +264,15 @@ export class Quest {
     this.coyote = this.grounded ? .10 : Math.max(0, this.coyote - dt);
     this.buffer = jumpPressed ? .14 : Math.max(0, this.buffer - dt);
     if (this.buffer > 0 && this.coyote > 0) {
-      const takeoff = this.stage.platforms.find(platform => this.x >= platform.x && this.x <= platform.end + 20);
-      if (takeoff?.gap > 175 && this.x > takeoff.end - 90) {
-        // Long jumps keep the same arc shape while giving a little more airtime.
-        this.vy = -625;
-      } else {
-        this.vy = -565;
-      }
+      const spring = this.grounded && this.stage.upper.springs.find(pad =>
+        pad.floor === this.support && Math.abs(pad.x - this.x) <= pad.radius);
+      const longJump = this.support?.gap > 175 && this.x > this.support.end - 90 && this.x <= this.support.end + 20;
+      this.vy = -(spring ? spring.power : longJump ? 625 : 565);
       this.grounded = false;
       this.coyote = 0;
       this.buffer = 0;
-      this.drape('dust', this.x - 9, this.y, .26);
-      this.event('jump');
+      this.drape(spring ? 'spring' : 'dust', this.x - 9, this.y, spring ? .55 : .26);
+      this.event(spring ? 'spring' : 'jump');
     }
 
     const previousY = this.y;
@@ -256,14 +282,20 @@ export class Quest {
     this.vy += GRAVITY * dt;
     this.y += this.vy * dt;
     if (this.vy >= 0) {
-      const platform = this.stage.platforms.find(segment =>
+      const platform = this.stage.floors.find(segment =>
         this.x >= segment.x - 11 && this.x <= segment.end + 8 &&
-        previousY <= segment.y + 2 && this.y >= segment.y);
+        previousY <= segment.y + 2 && this.y >= segment.y &&
+        (this.crumbleEnds.get(segment) ?? Infinity) > this.elapsed);
       if (platform) {
         this.grounded = true;
+        this.support = platform;
         this.y = platform.y;
         if (this.vy > 200) this.drape('dust', this.x - 12, this.y, .23);
         this.vy = 0;
+        if (platform.kind === 'crumble' && !this.crumbleEnds.has(platform)) {
+          this.crumbleEnds.set(platform, this.elapsed + CRUMBLE_SECONDS);
+          this.event('crack');
+        }
       }
     }
     if (this.y > 557) {
@@ -316,6 +348,15 @@ export class Quest {
     for (const gem of this.stage.gems) {
       if (this.collected.has(gem.id) || Math.abs(gem.x - this.x) > 26 || Math.abs(gem.y - (this.y - 29)) > 26) continue;
       this.collectGem(gem);
+    }
+
+    const { chest } = this.stage.upper;
+    if (!this.skyChests.has(this.index) && Math.abs(chest.x - this.x) <= 31 && Math.abs(chest.y - (this.y - 29)) <= 32) {
+      this.skyChests.add(this.index);
+      this.gems += chest.reward;
+      this.drape('chest', chest.x, chest.y, .9);
+      this.announce(`找到二樓寶箱！星光 +${chest.reward}`, 2.6);
+      this.event('chest');
     }
 
     const nextPlatform = this.stage.platforms.find(platform => platform.end >= this.x && platform.x <= this.x + 175);

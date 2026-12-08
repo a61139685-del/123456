@@ -70,6 +70,24 @@ export const STANDARD_BOSS_ROUNDS = [
   { sequence: ['smile'], seconds: 6.5, hold: 3 },
 ];
 
+function buildUpperRoute(level, platforms) {
+  const ground = platforms[[2, 3, 0][level]];
+  const first = {
+    x: ground.x + 238, end: ground.x + 426, y: ground.y - 122,
+    kind: level === 1 ? 'crumble' : 'upper',
+  };
+  const balcony = {
+    x: ground.x + 451, end: ground.x + 610,
+    y: ground.y - (level === 2 ? 207 : 149), kind: 'upper',
+  };
+  const springs = [{ x: ground.x + 126, radius: 61, power: 730, floor: ground }];
+  if (level === 2) springs.push({ x: ground.x + 355, radius: 68, power: 655, floor: first });
+  return {
+    first, balcony, springs, jumpAt: ground.x + 360,
+    chest: { x: ground.x + 575, y: balcony.y - 25, reward: [8, 10, 12][level] },
+  };
+}
+
 export function buildStage(index, demo) {
   const info = STAGES[index];
   let position = 0;
@@ -111,9 +129,17 @@ export function buildStage(index, demo) {
     ground: ground.y,
     y: ground.y - (index === 0 ? 93 : 58),
   };
+  const upper = buildUpperRoute(index, platforms);
+  for (const floor of [upper.first, upper.balcony]) {
+    for (const distance of [28, 64]) {
+      gems.push({ x: floor.x + distance, y: floor.y - 33, id: gems.length });
+    }
+  }
   return {
-    info, platforms, gems, vines, flags, spirit,
+    info, platforms, gems, vines, flags, spirit, upper,
+    // Check higher surfaces first when a descending player crosses two surfaces in a frame.
+    floors: [upper.balcony, upper.first, ...platforms],
     speed: demo ? info.demoSpeed : info.speed,
-    exit: position - (index === 2 ? 350 : 235),
+    exit: position - (index === 2 ? 350 : index === 1 && demo ? 80 : 235),
   };
 }
