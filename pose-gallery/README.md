@@ -7,7 +7,7 @@
 - 開啟相機需要 HTTPS 或 localhost。相機只在按下「開啟鏡頭」後啟用，影像在裝置上處理。離開遊戲或按「關閉鏡頭」會停止畫面擷取。
 - 可用 `python -m http.server 8000` 在本機執行。用瀏覽器開啟 http://localhost:8000/。
 
-作品資訊與來源連結記錄於 works.json。MediaPipe Tasks Vision 版本為 0.10.22-rc.20250304，套件授權位於 vendor/LICENSE-MediaPipe.txt。姿勢模型採用 MediaPipe Pose Landmarker Lite。GalleryTC.otf 是 Noto Sans CJK TC 的子集，授權位於 assets/FONT-LICENSE.txt。
+作品資訊與來源連結記錄於 works.json。MediaPipe Tasks Vision 版本為 0.10.22-rc.20250304，套件授權位於 vendor/LICENSE-MediaPipe.txt。姿勢模型採用 MediaPipe Pose Landmarker Lite。GalleryTC.otf 與 ExhibitionTC.woff2 分別是 Noto Sans CJK TC 與 Noto Serif CJK TC 的子集，授權位於 assets/FONT-LICENSE.txt。
 
 ## 音樂與音效
 

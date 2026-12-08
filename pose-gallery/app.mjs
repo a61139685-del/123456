@@ -33,10 +33,10 @@ function entry() {
   audio.stop();
   release();
   reset();
-  el.mode.textContent = "互動展台";
+  el.gallery.dataset.screen = "entry";
   el.entry.hidden = el.cover.hidden = false;
-  canvas.hidden = el.stop.hidden = true;
-  status("鏡頭畫面只在你的裝置上處理。");
+  el.stage.hidden = el.panel.hidden = canvas.hidden = true;
+  el.entryStatus.textContent = "鏡頭畫面只在你的裝置上處理。";
 }
 
 function setup(kind) {
@@ -45,12 +45,12 @@ function setup(kind) {
   audio.start();
   pose = null;
   reset();
+  el.gallery.dataset.screen = "play";
   el.entry.hidden = el.cover.hidden = true;
-  canvas.hidden = false;
-  el.stop.hidden = false;
+  el.stage.hidden = el.panel.hidden = canvas.hidden = false;
   el.stop.textContent = kind === "camera" ? "關閉鏡頭" : "結束示範";
   el.mode.textContent = kind === "camera" ? "即時鏡頭" : "無鏡頭示範";
-  ctx.fillStyle = "#101b17";
+  ctx.fillStyle = "#211f19";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   return ticket;
 }
@@ -90,7 +90,7 @@ async function startCamera() {
     stream.getVideoTracks()[0]?.addEventListener("ended", () => {
       if (token === ticket) {
         entry();
-        status("鏡頭已中斷，可以重開鏡頭或試玩示範。");
+        el.entryStatus.textContent = "鏡頭已中斷，可以重開鏡頭或試玩示範。";
       }
     });
     video.srcObject = input;
@@ -106,10 +106,10 @@ async function startCamera() {
   } catch (error) {
     if (token !== ticket) return;
     entry();
-    if (ready) status("姿勢模型載入失敗，請重開鏡頭或試玩示範。");
-    else if (error.name === "NotAllowedError") status("相機權限未開啟。請在網址列允許相機，或試玩示範。");
-    else if (error.name === "NotFoundError" || error.name === "NotReadableError") status("讀不到鏡頭。請確認鏡頭已連接，其他程式也已關閉鏡頭。");
-    else status("相機無法開啟。你可以先試玩示範。");
+    if (ready) el.entryStatus.textContent = "姿勢模型載入失敗，請重開鏡頭或試玩示範。";
+    else if (error.name === "NotAllowedError") el.entryStatus.textContent = "相機權限未開啟。請在網址列允許相機，或試玩示範。";
+    else if (error.name === "NotFoundError" || error.name === "NotReadableError") el.entryStatus.textContent = "讀不到鏡頭。請確認鏡頭已連接，其他程式也已關閉鏡頭。";
+    else el.entryStatus.textContent = "相機無法開啟。你可以先試玩示範。";
   }
 }
 
@@ -233,8 +233,8 @@ function cameraFrame(now) {
 
 function demoFrame(now) {
   const gradient = ctx.createRadialGradient(640, 360, 35, 640, 360, 610);
-  gradient.addColorStop(0, "#3a5140");
-  gradient.addColorStop(1, "#17271f");
+  gradient.addColorStop(0, "#3c5142");
+  gradient.addColorStop(1, "#1f3027");
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   for (let x = 0; x < canvas.width; x += 48) line([x, 0], [x, canvas.height], "#e3dcb511", 1);
@@ -289,7 +289,7 @@ function relief(now) {
 
 function draw(now) {
   if (!mode) return;
-  ctx.fillStyle = "#101b17";
+  ctx.fillStyle = "#211f19";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   try {
     pose = mode === "demo" ? demoFrame(now) : cameraFrame(now);
@@ -298,7 +298,7 @@ function draw(now) {
     tracker = null;
     trackerPromise = null;
     entry();
-    status("姿勢辨識中斷。請重開鏡頭或試玩示範。");
+    el.entryStatus.textContent = "姿勢辨識中斷。請重開鏡頭或試玩示範。";
     return;
   }
   if (!art && (mode === "demo" || tracker)) {
@@ -338,7 +338,11 @@ el.demo.addEventListener("click", () => {
   status("正在演出示範姿勢。");
   frameId = requestAnimationFrame(draw);
 });
-el.stop.addEventListener("click", entry);
+el.stop.addEventListener("click", () => {
+  const startButton = mode === "demo" ? el.demo : el.camera;
+  entry();
+  startButton.focus({ preventScroll: true });
+});
 el.view.addEventListener("click", toggle);
 el.next.addEventListener("click", next);
 window.addEventListener("pagehide", entry);

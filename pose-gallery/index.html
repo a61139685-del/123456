@@ -4,56 +4,76 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="做一個姿勢，從 20 幅原畫找出最像的一幅，然後看畫解謎。">
-  <meta name="theme-color" content="#14241e">
+  <meta name="theme-color" content="#f1eadc">
   <title>名畫姿勢美術館</title>
-  <link rel="stylesheet" href="./style.css?v=audio1">
+  <link rel="stylesheet" href="./style.css?v=exhibition1">
 </head>
 <body>
-  <header class="site-head"><div class="emblem" aria-hidden="true">◈</div><h1>名畫姿勢美術館</h1><p>20 幅作品</p>
+  <header class="site-head">
+    <p class="masthead"><span class="mark" aria-hidden="true">畫</span> 名畫姿勢美術館</p>
     <div class="sound-controls" role="group" aria-label="聲音設定">
       <button id="musicSetting" type="button" aria-pressed="true" title="巴赫《C 大調前奏曲》">
-        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13M9 18c0 1.1-1.3 2-3 2s-3-.9-3-2 1.3-2 3-2 3 .9 3 2Zm11-2c0 1.1-1.3 2-3 2s-3-.9-3-2 1.3-2 3-2 3 .9 3 2Z"/></svg>
-        背景音樂
+        背景音樂<span class="sound-state" aria-hidden="true"></span>
       </button>
       <button id="effectsSetting" type="button" aria-pressed="true">
-        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4V5Zm4 4a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></svg>
-        音效
+        音效<span class="sound-state" aria-hidden="true"></span>
       </button>
     </div>
   </header>
-  <main>
-    <section class="stage" aria-label="互動展台">
-      <div class="stage-head"><span id="mode">互動展台</span><button id="view" class="quiet" type="button" hidden>看原畫 <kbd>E</kbd></button></div>
-      <div id="viewport" class="viewport">
-        <img id="cover" class="cover" src="./assets/scream.webp" alt="">
-        <canvas id="canvas" width="1280" height="720" aria-label="姿勢辨識即時畫面" hidden></canvas>
-        <img id="original" alt="" hidden>
-        <div class="entry" id="entry">
-          <p class="entry-title">把姿勢變成一幅畫</p>
-          <div class="actions">
-            <button id="camera" class="gold" type="button">開啟鏡頭</button>
-            <button id="demo" class="quiet" type="button">試玩示範</button>
-          </div>
+  <main data-screen="entry" id="gallery">
+    <section class="intro" id="entry" aria-labelledby="intro-title">
+      <p class="gallery-label">互動展覽<span></span>20 幅名畫</p>
+      <h1 id="intro-title">名畫姿勢<span>美術館</span></h1>
+      <p class="intro-description">做一個動作，停住一秒。看看你像哪幅畫，再從畫裡找出答案。</p>
+      <div class="actions">
+        <button id="camera" class="primary" type="button">開啟鏡頭</button>
+        <button id="demo" class="outline" type="button">試玩示範</button>
+      </div>
+      <p id="entryStatus" class="entry-status" role="status">鏡頭畫面只在你的裝置上處理。</p>
+    </section>
+    <figure class="feature" id="cover">
+      <div class="art-mount">
+        <div class="art-frame">
+          <img src="./assets/swing.webp" alt="坐在花園鞦韆上的粉紅裙女子，裙擺與鞋子向空中揚起" width="1280" height="1633" fetchpriority="high">
         </div>
       </div>
-      <div class="stage-foot">
-        <span id="status" role="status">鏡頭畫面只在你的裝置上處理。</span>
-        <button id="stop" class="quiet" type="button" hidden>關閉鏡頭</button>
+      <figcaption>
+        <span class="feature-title">鞦韆</span>
+        <span>尚・奧諾雷・弗拉戈納爾，約 1767</span>
+        <a href="https://commons.wikimedia.org/wiki/File:Fragonard_-_swing.jpg" target="_blank" rel="noopener noreferrer" aria-label="查看《鞦韆》的作品來源">作品來源</a>
+      </figcaption>
+    </figure>
+
+    <section class="stage" id="stage" aria-label="互動展台" hidden>
+      <div class="stage-head">
+        <h1 id="mode">互動展台</h1>
+        <div class="stage-actions">
+          <button id="view" class="outline slim" type="button" hidden>看原畫 <kbd>E</kbd></button>
+          <button id="stop" class="plain slim" type="button">關閉鏡頭</button>
+        </div>
       </div>
+      <div class="viewport">
+        <canvas id="canvas" width="1280" height="720" aria-label="姿勢辨識畫面" hidden></canvas>
+        <img id="original" alt="" hidden>
+      </div>
+      <div class="stage-foot"><p id="status" role="status">鏡頭畫面只在你的裝置上處理。</p></div>
       <video id="video" autoplay playsinline muted hidden></video>
     </section>
-    <section class="panel" aria-labelledby="title">
-      <p id="step" class="step">姿勢配對</p>
-      <h2 id="title">做出你的動作</h2>
+
+    <section class="panel" id="panel" aria-labelledby="title" hidden>
+      <p id="step" class="gallery-label">姿勢配對</p>
+      <h2 id="title" tabindex="-1">做出你的動作</h2>
       <p id="credit" class="credit" hidden></p>
       <progress id="meter" max="1" value="0" aria-label="姿勢穩定時間"></progress>
       <p id="prompt" class="prompt">讓臉、雙肩、手肘和手腕入鏡，做一個姿勢後停住約一秒。</p>
       <div id="choices" class="choices" hidden></div>
       <p id="feedback" class="feedback" role="status" hidden></p>
-      <button id="next" class="next" type="button" hidden>下一輪 <kbd>空白鍵</kbd></button>
-      <a id="source" class="source" target="_blank" rel="noopener noreferrer" hidden>查看作品來源</a>
+      <div class="panel-actions">
+        <button id="next" class="primary" type="button" hidden>下一輪 <kbd>空白鍵</kbd></button>
+        <a id="source" class="source" target="_blank" rel="noopener noreferrer" hidden>查看作品來源</a>
+      </div>
     </section>
   </main>
-  <script type="module" src="./app.mjs?v=audio1"></script>
+  <script type="module" src="./app.mjs?v=exhibition1"></script>
 </body>
 </html>
