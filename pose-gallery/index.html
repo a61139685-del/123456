@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="做一個姿勢，從 20 幅原畫找出最像的一幅，然後看畫解謎。">
+  <meta name="theme-color" content="#14241e">
+  <title>名畫姿勢美術館</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header class="site-head"><div class="emblem" aria-hidden="true">◈</div><h1>名畫姿勢美術館</h1><p>20 幅作品</p></header>
+  <main>
+    <section class="stage" aria-label="互動展台">
+      <div class="stage-head"><span id="mode">互動展台</span><button id="view" class="quiet" type="button" hidden>看原畫 <kbd>E</kbd></button></div>
+      <div id="viewport" class="viewport">
+        <img id="cover" class="cover" src="./assets/scream.webp" alt="">
+        <canvas id="canvas" width="1280" height="720" aria-label="姿勢辨識即時畫面" hidden></canvas>
+        <img id="original" alt="" hidden>
+        <div class="entry" id="entry">
+          <p class="entry-title">把姿勢變成一幅畫</p>
+          <div class="actions">
+            <button id="camera" class="gold" type="button">開啟鏡頭</button>
+            <button id="demo" class="quiet" type="button">試玩示範</button>
+          </div>
+        </div>
+      </div>
+      <div class="stage-foot">
+        <span id="status" role="status">鏡頭畫面只在你的裝置上處理。</span>
+        <button id="stop" class="quiet" type="button" hidden>關閉鏡頭</button>
+      </div>
+      <video id="video" autoplay playsinline muted hidden></video>
+    </section>
+    <section class="panel" aria-labelledby="title">
+      <p id="step" class="step">姿勢配對</p>
+      <h2 id="title">做出你的動作</h2>
+      <p id="credit" class="credit" hidden></p>
+      <progress id="meter" max="1" value="0" aria-label="姿勢穩定時間"></progress>
+      <p id="prompt" class="prompt">讓臉、雙肩、手肘和手腕入鏡，做一個姿勢後停住約一秒。</p>
+      <div id="choices" class="choices" hidden></div>
+      <p id="feedback" class="feedback" role="status" hidden></p>
+      <button id="next" class="next" type="button" hidden>下一輪 <kbd>空白鍵</kbd></button>
+      <a id="source" class="source" target="_blank" rel="noopener noreferrer" hidden>查看作品來源</a>
+    </section>
+  </main>
+  <script type="module" src="./app.mjs"></script>
+</body>
+</html>

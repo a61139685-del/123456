@@ -1,0 +1,345 @@
+import { demoPose, ease, mirroredPoints, prepare, Round } from "./pose.mjs";
+
+const el = Object.fromEntries([...document.querySelectorAll("[id]")].map(node => [node.id, node]));
+const works = prepare(await (await fetch("./works.json")).json());
+const { canvas, video } = el;
+const ctx = canvas.getContext("2d", { alpha: false });
+const bones = [[0, 1], [0, 2], [1, 2], [1, 3], [2, 4], [3, 5], [4, 6]];
+const points = [0, 11, 12, 13, 14, 15, 16];
+const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+let trackerPromise, tracker, stream, frameId, pose, round, art, picture, answer;
+let mode = "", demoIndex = 0, ticket = 0, view = false;
+let started, revealed, timestamp = 0, lastVideo = -1, lastInference = -Infinity;
+const trail = [];
+
+function status(message) {
+  if (el.status.textContent !== message) el.status.textContent = message;
+}
+
+function release() {
+  ticket++;
+  cancelAnimationFrame(frameId);
+  stream?.getTracks().forEach(track => track.stop());
+  stream = null;
+  video.srcObject = null;
+  mode = "";
+  lastVideo = -1;
+  lastInference = -Infinity;
+}
+
+function entry() {
+  release();
+  reset();
+  el.mode.textContent = "互動展台";
+  el.entry.hidden = el.cover.hidden = false;
+  canvas.hidden = el.stop.hidden = true;
+  status("鏡頭畫面只在你的裝置上處理。");
+}
+
+function setup(kind) {
+  release();
+  mode = kind;
+  pose = null;
+  reset();
+  el.entry.hidden = el.cover.hidden = true;
+  canvas.hidden = false;
+  el.stop.hidden = false;
+  el.stop.textContent = kind === "camera" ? "關閉鏡頭" : "結束示範";
+  el.mode.textContent = kind === "camera" ? "即時鏡頭" : "無鏡頭示範";
+  ctx.fillStyle = "#101b17";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  return ticket;
+}
+
+async function loadTracker() {
+  if (!trackerPromise) {
+    trackerPromise = (async () => {
+      const { FilesetResolver, PoseLandmarker } = await import("./vendor/vision_bundle.mjs");
+      const wasm = await FilesetResolver.forVisionTasks("./vendor/wasm");
+      return PoseLandmarker.createFromOptions(wasm, {
+        baseOptions: { modelAssetPath: "./vendor/pose.task" },
+        runningMode: "VIDEO",
+        numPoses: 1,
+      });
+    })().catch(error => { trackerPromise = null; throw error; });
+  }
+  return trackerPromise;
+}
+
+async function startCamera() {
+  const token = setup("camera");
+  status("正在要求相機權限……");
+  let ready = false;
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error("相機功能需要 HTTPS 和支援鏡頭的瀏覽器。");
+    }
+    const input = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: "user" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+    });
+    if (token !== ticket) {
+      input.getTracks().forEach(track => track.stop());
+      return;
+    }
+    stream = input;
+    stream.getVideoTracks()[0]?.addEventListener("ended", () => {
+      if (token === ticket) {
+        entry();
+        status("鏡頭已中斷，可以重開鏡頭或試玩示範。");
+      }
+    });
+    video.srcObject = input;
+    await video.play();
+    if (token !== ticket) return;
+    ready = true;
+    status("鏡頭已開啟，正在載入姿勢模型……");
+    frameId = requestAnimationFrame(draw);
+    const detector = await loadTracker();
+    if (token !== ticket) return;
+    tracker = detector;
+    status("做一個動作，再停住約一秒。");
+  } catch (error) {
+    if (token !== ticket) return;
+    entry();
+    if (ready) status("姿勢模型載入失敗，請重開鏡頭或試玩示範。");
+    else if (error.name === "NotAllowedError") status("相機權限未開啟。請在網址列允許相機，或試玩示範。");
+    else if (error.name === "NotFoundError" || error.name === "NotReadableError") status("讀不到鏡頭。請確認鏡頭已連接，其他程式也已關閉鏡頭。");
+    else status("相機無法開啟。你可以先試玩示範。");
+  }
+}
+
+function reset() {
+  art = picture = null;
+  answer = null;
+  view = false;
+  trail.length = 0;
+  started = performance.now();
+  round = new Round(mode === "camera" ? pose : null, mode === "demo");
+  el.step.textContent = "姿勢配對";
+  el.title.textContent = "做出你的動作";
+  el.prompt.textContent = "讓臉、雙肩、手肘和手腕入鏡，做一個姿勢後停住約一秒。";
+  el.meter.value = 0;
+  el.credit.hidden = el.view.hidden = el.original.hidden = el.next.hidden = true;
+  el.source.hidden = el.feedback.hidden = el.choices.hidden = true;
+  el.choices.replaceChildren();
+  if (mode) canvas.hidden = false;
+}
+
+function next() {
+  if (!art || !mode) return;
+  if (mode === "demo") demoIndex = (demoIndex + 1) % works.length;
+  reset();
+}
+
+function reveal(match) {
+  art = match.art;
+  const selected = art;
+  el.step.textContent = "找到最像的作品";
+  el.title.textContent = art.title;
+  el.credit.textContent = art.credit;
+  el.prompt.textContent = art.question;
+  el.credit.hidden = el.choices.hidden = el.next.hidden = false;
+  el.source.href = art.url.startsWith("https:") ? "https://www.metmuseum.org/art/collection/search/12127"
+    : "https://commons.wikimedia.org/wiki/File:" + art.url.split("/").pop();
+  el.source.hidden = false;
+  art.choices.forEach((choice, i) => {
+    const button = document.createElement("button");
+    const number = document.createElement("b");
+    number.textContent = i + 1;
+    button.className = "choice";
+    button.type = "button";
+    button.append(number, document.createTextNode(choice));
+    button.addEventListener("click", () => choose(i));
+    el.choices.append(button);
+  });
+  const image = new Image();
+  image.onload = () => {
+    if (art !== selected) return;
+    picture = image;
+    revealed = performance.now();
+    el.original.src = image.src;
+    el.original.alt = art.title;
+    el.view.innerHTML = "看原畫 <kbd>E</kbd>";
+    el.view.hidden = false;
+  };
+  image.onerror = () => { if (art === selected) status("原畫載入失敗，但這一題仍可作答。"); };
+  image.src = "./assets/" + art.id + ".webp";
+  status("點選答案，或按 1–3 作答。");
+}
+
+function choose(i) {
+  if (!art || answer !== null) return;
+  answer = i;
+  [...el.choices.children].forEach((button, index) => {
+    button.disabled = true;
+    if (index === art.answer) button.classList.add("good");
+    else if (index === i) button.classList.add("bad");
+  });
+  const result = i === art.answer ? "答對了！" : "答案是第 " + (art.answer + 1) + " 項。";
+  el.feedback.textContent = result + "\n" + art.note;
+  el.feedback.hidden = false;
+  status("按空白鍵或點選「下一輪」。");
+}
+
+function toggle() {
+  if (!picture) return;
+  view = !view;
+  el.original.hidden = !view;
+  canvas.hidden = view;
+  el.view.innerHTML = view ? "回到動作 <kbd>E</kbd>" : "看原畫 <kbd>E</kbd>";
+}
+
+function line(a, b, color, width) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(...a);
+  ctx.lineTo(...b);
+  ctx.stroke();
+}
+
+function cameraFrame(now) {
+  if (video.readyState < 2) return pose;
+  const scale = Math.min(canvas.width / video.videoWidth, canvas.height / video.videoHeight);
+  const w = video.videoWidth * scale, h = video.videoHeight * scale;
+  const x = (canvas.width - w) / 2, y = (canvas.height - h) / 2;
+  ctx.save();
+  ctx.translate(canvas.width, 0);
+  ctx.scale(-1, 1);
+  ctx.drawImage(video, x, y, w, h);
+  ctx.restore();
+  if (!tracker || video.currentTime === lastVideo || now - lastInference < 34) return pose;
+  timestamp = Math.max(timestamp + 1, now);
+  lastVideo = video.currentTime;
+  lastInference = now;
+  const result = tracker.detectForVideo(video, timestamp);
+  const landmarks = result.landmarks[0];
+  const found = landmarks && points.map(i => landmarks[i]);
+  if (!found || found.some(p => p.visibility < .40 || p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1)) return null;
+  return found.map((p, i) => {
+    const fresh = [x + (1 - p.x) * w, y + p.y * h];
+    return pose ? fresh.map((v, j) => .45 * v + .55 * pose[i][j]) : fresh;
+  });
+}
+
+function demoFrame(now) {
+  const gradient = ctx.createRadialGradient(640, 360, 35, 640, 360, 610);
+  gradient.addColorStop(0, "#3a5140");
+  gradient.addColorStop(1, "#17271f");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  for (let x = 0; x < canvas.width; x += 48) line([x, 0], [x, canvas.height], "#e3dcb511", 1);
+  for (let y = 0; y < canvas.height; y += 48) line([0, y], [canvas.width, y], "#e3dcb511", 1);
+  return demoPose(works[demoIndex], now - started, canvas);
+}
+
+function relief(now) {
+  if (!pose || !picture) return;
+  const age = motion ? now - revealed : 1500;
+  const opacity = ease(age / 800);
+  const lift = ease((age - 220) / 820);
+  const mirrored = round.match.mirrored;
+  const xy = mirrored ? mirroredPoints(art.xy) : art.xy;
+  const w = picture.naturalWidth, h = picture.naturalHeight;
+  const [a, b] = xy.slice(1, 3).map(([x, y]) => [x * w, y * h]);
+  const [left, right] = pose.slice(1, 3);
+  const scale = Math.min(3, Math.hypot(right[0]-left[0], right[1]-left[1]) / Math.hypot(b[0]-a[0], b[1]-a[1]));
+  const rotation = Math.atan2(right[1]-left[1], right[0]-left[0]) - Math.atan2(b[1]-a[1], b[0]-a[0]);
+  ctx.save();
+  ctx.translate(...left);
+  ctx.rotate(rotation);
+  ctx.scale(scale, scale);
+  ctx.translate(-a[0], -a[1]);
+  const drawPicture = () => {
+    ctx.save();
+    if (mirrored) { ctx.translate(w, 0); ctx.scale(-1, 1); }
+    ctx.drawImage(picture, 0, 0);
+    ctx.restore();
+  };
+  ctx.globalAlpha = .52 * opacity;
+  drawPicture();
+
+  const path = new Path2D();
+  const head = xy[0], mid = [(xy[1][0]+xy[2][0])/2, (xy[1][1]+xy[2][1])/2];
+  const span = Math.max(.09, Math.abs(xy[2][0]-xy[1][0]));
+  path.ellipse(head[0]*w, (head[1]-.015)*h, span*.37*w, span*.53*w, 0, 0, Math.PI*2);
+  path.ellipse(mid[0]*w, (mid[1]+span*.43)*h, span*.67*w, span*.81*h, 0, 0, Math.PI*2);
+  ctx.translate(6 * lift / scale, -16 * lift / scale);
+  ctx.globalAlpha = .35 * lift;
+  ctx.shadowColor = "#080e0b";
+  ctx.shadowBlur = 19;
+  ctx.shadowOffsetY = 12;
+  ctx.fillStyle = "#151b16";
+  ctx.fill(path);
+  ctx.shadowColor = "transparent";
+  ctx.globalAlpha = .72 * lift;
+  ctx.clip(path);
+  drawPicture();
+  ctx.restore();
+}
+
+function draw(now) {
+  if (!mode) return;
+  ctx.fillStyle = "#101b17";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  try {
+    pose = mode === "demo" ? demoFrame(now) : cameraFrame(now);
+  } catch {
+    tracker?.close();
+    tracker = null;
+    trackerPromise = null;
+    entry();
+    status("姿勢辨識中斷。請重開鏡頭或試玩示範。");
+    return;
+  }
+  if (!art && (mode === "demo" || tracker)) {
+    const picking = mode !== "demo" || now - started >= 850;
+    const progress = picking ? round.update(pose, now, works) : 0;
+    el.meter.value = progress;
+    el.step.textContent = progress ? "保持姿勢 " + progress.toFixed(1) + "／1.0 秒" : "姿勢配對";
+    if (round.match) reveal(round.match);
+    else if (!pose) status("讓臉、雙肩、手肘和手腕都入鏡。");
+    else if (progress > 0) status("保持現在的姿勢，正在比對 20 幅作品。");
+    else if (mode === "camera") status("做一個動作，再停住約一秒。");
+  }
+  if (!view) {
+    relief(now);
+    if (pose) {
+      trail.push(pose.slice(5));
+      if (trail.length > 13) trail.shift();
+      if (motion) for (let i = 1; i < trail.length; i++) {
+        for (let j = 0; j < 2; j++) line(trail[i-1][j], trail[i][j], "rgba(232,189,105," + (i/21) + ")", 3);
+      }
+      for (const [a, b] of bones) line(pose[a], pose[b], "#b7dba6", 2.5);
+      ctx.fillStyle = "#ecf6de";
+      for (const p of pose) {
+        ctx.beginPath();
+        ctx.arc(...p, 4.4, 0, 2*Math.PI);
+        ctx.fill();
+      }
+    } else trail.length = 0;
+  }
+  frameId = requestAnimationFrame(draw);
+}
+
+el.camera.addEventListener("click", startCamera);
+el.demo.addEventListener("click", () => {
+  setup("demo");
+  demoIndex = 0;
+  status("正在演出示範姿勢。");
+  frameId = requestAnimationFrame(draw);
+});
+el.stop.addEventListener("click", entry);
+el.view.addEventListener("click", toggle);
+el.next.addEventListener("click", next);
+window.addEventListener("pagehide", entry);
+document.addEventListener("keydown", event => {
+  if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
+  const key = event.key.toLowerCase();
+  if ("123".includes(key) && key.length === 1) choose(Number(key) - 1);
+  else if (key === "e") toggle();
+  else if (key === " " && art && event.target.tagName !== "BUTTON") { event.preventDefault(); next(); }
+  else if (key === "escape" && view) toggle();
+});
