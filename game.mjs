@@ -1,4 +1,5 @@
 import { BOSS_ROUNDS, STANDARD_BOSS_ROUNDS, buildStage } from './levels.mjs?v=5';
+import { getCharacter } from './characters.mjs?v=7';
 
 export const PLAYER_X = 257;
 export const MAX_HEARTS = 4;
@@ -15,11 +16,12 @@ export class Quest {
     this.state = 'home';
   }
 
-  init(demo, method) {
+  init(demo, method, characterId) {
     this.demo = demo;
     this.bossRounds = demo ? BOSS_ROUNDS : STANDARD_BOSS_ROUNDS;
     this.method = method;
-    this.hearts = MAX_HEARTS;
+    this.character = getCharacter(characterId);
+    this.hearts = this.maxHearts;
     this.elapsed = 0;
     this.gems = 0;
     this.retries = 0;
@@ -44,7 +46,7 @@ export class Quest {
     this.x = this.checkpoint.x;
     this.y = this.checkpoint.y;
     this.vy = 0;
-    this.speed = this.stage.speed;
+    this.speed = this.baseSpeed;
     this.grounded = true;
     this.support = this.stage.platforms[this.checkpoint.index];
     this.crumbleEnds = new Map();
@@ -87,7 +89,7 @@ export class Quest {
   }
 
   nextLevel() {
-    this.hearts = Math.min(MAX_HEARTS, this.hearts + 1);
+    this.hearts = Math.min(this.maxHearts, this.hearts + 1);
     this.loadStage(this.index + 1);
     this.start();
   }
@@ -109,7 +111,7 @@ export class Quest {
   retry() {
     if (this.state !== 'failed') return;
     this.retries++;
-    this.hearts = MAX_HEARTS;
+    this.hearts = this.maxHearts;
     if (this.boss) {
       this.initBoss();
       this.countdown('boss');
@@ -123,6 +125,14 @@ export class Quest {
   get progress() {
     const total = Math.max(1, this.stage.exit - this.stage.flags[0].x);
     return clamp((this.x - this.stage.flags[0].x) / total, 0, 1);
+  }
+
+  get maxHearts() {
+    return MAX_HEARTS + (this.character.extraHearts ?? 0);
+  }
+
+  get baseSpeed() {
+    return this.stage.speed * (this.character.speed ?? 1);
   }
 
   get multiplier() {
@@ -208,7 +218,7 @@ export class Quest {
 
   cast(combo) {
     if (this.skillCooldown > 0) return;
-    this.skillCooldown = 1.25;
+    this.skillCooldown = this.character.cooldown ?? 1.25;
     this.waves.push({ x: this.x + 29, y: this.y - 48, life: combo ? 1.21 : .94, combo });
     this.drape(combo ? 'combo' : 'skill', this.x + 30, this.y - 26, .45);
     if (combo) this.announce('星光連招！', 1.4);
@@ -257,7 +267,7 @@ export class Quest {
   }
 
   runTick(dt, input, jumpPressed, smilePressed, comboPressed) {
-    const baseSpeed = this.stage.speed;
+    const baseSpeed = this.baseSpeed;
     const targetSpeed = input.tilt ? baseSpeed * 1.52 : baseSpeed;
     this.speed += (targetSpeed - this.speed) * Math.min(1, dt * 13);
     if (smilePressed || comboPressed) this.cast(input.tilt);
@@ -267,7 +277,8 @@ export class Quest {
       const spring = this.grounded && this.stage.upper.springs.find(pad =>
         pad.floor === this.support && Math.abs(pad.x - this.x) <= pad.radius);
       const longJump = this.support?.gap > 175 && this.x > this.support.end - 90 && this.x <= this.support.end + 20;
-      this.vy = -(spring ? spring.power : longJump ? 625 : 565);
+      const jumpPower = (longJump ? 625 : 565) * (this.character.jump ?? 1);
+      this.vy = -(spring ? spring.power : jumpPower);
       this.grounded = false;
       this.coyote = 0;
       this.buffer = 0;
@@ -306,8 +317,8 @@ export class Quest {
     for (const flag of this.stage.flags) {
       if (flag.index <= this.checkpoint.index || this.x < flag.x) continue;
       this.checkpoint = flag;
-      const recovered = this.hearts < MAX_HEARTS;
-      this.hearts = Math.min(MAX_HEARTS, this.hearts + 1);
+      const recovered = this.hearts < this.maxHearts;
+      this.hearts = Math.min(this.maxHearts, this.hearts + 1);
       this.event('checkpoint');
       this.announce(recovered ? '已到旗幟 · 回復 1 顆心' : '已到旗幟 · 進度已保存', 1.8);
     }
@@ -374,7 +385,7 @@ export class Quest {
     if (this.index === 2) {
       this.x = this.stage.exit;
       this.y = 418;
-      this.hearts = MAX_HEARTS;
+      this.hearts = this.maxHearts;
       this.initBoss();
       this.state = 'boss';
       this.event('boss');

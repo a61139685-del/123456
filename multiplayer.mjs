@@ -1,3 +1,5 @@
+import { getCharacter } from './characters.mjs?v=7';
+
 const SERVICE = 'https://face-quest-multiplayer.nimblealbatross1.chatgpt.site/presence';
 const PUBLIC_GAME = 'https://a61139685-del.github.io';
 const ROOM_CODE = /^[a-f0-9]{20}$/;
@@ -129,6 +131,7 @@ export class OnlineRoom {
       const start = nearby ? positionAt(previous, now) : player;
       next.set(player.id, {
         ...player, receivedAt: now,
+        character: getCharacter(player.character).id,
         initialX: start.x, initialY: start.y,
         label: player.id.slice(0, 4).toUpperCase(),
         colors: PLAYER_COLORS[parseInt(player.id.slice(-2), 16) % PLAYER_COLORS.length],

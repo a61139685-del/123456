@@ -1,5 +1,6 @@
-import { PLAYER_X } from './game.mjs?v=5';
+import { PLAYER_X } from './game.mjs?v=7';
 import { SPIRITS } from './levels.mjs?v=5';
+import { getCharacter } from './characters.mjs?v=7';
 
 const W = 480, H = 255;
 const mutedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -349,9 +350,59 @@ function gateway(g,x,y,level,time) {
   sparkle(g,x,y-28,9,p.glow);
 }
 
-const LOCAL_COLORS = { main: '#87e0c9', light: '#caf9d5', scarf: '#ee77ac' };
+const ANIMAL_INK = '#30304a';
+const DEFAULT_CHARACTER = getCharacter();
 
-function avatar(g,x,y,{ size=1,time=0,run=false,air=false,boost=false,smile=false,avatarImage=null,sleep=false,colors=LOCAL_COLORS }={}) {
+function animalSilhouette(g, { id, colors }, flow) {
+  if (id === 'fox') {
+    polygon(g, ANIMAL_INK, [[-10,-17],[-29,-27],[-40,-18],[-34,-8],[-22,-4],[-8,-10]]);
+    polygon(g, colors.main, [[-10,-16],[-29,-25],[-38,-18],[-33,-10],[-22,-6],[-9,-11]]);
+    polygon(g, colors.light, [[-29,-25],[-38,-18],[-33,-10],[-30,-14],[-32,-16],[-28,-19]]);
+    for (const side of [-1, 1]) {
+      polygon(g, ANIMAL_INK, [[4*side,-38],[16*side,-55],[19*side,-37]]);
+      polygon(g, colors.main, [[7*side,-39],[15*side,-51],[17*side,-38]]);
+      polygon(g, '#e98396', [[10*side,-39],[15*side,-47],[16*side,-38]]);
+    }
+    return;
+  }
+
+  if (id === 'monkey' || id === 'cheetah') {
+    g.beginPath();
+    g.moveTo(-11, -12);
+    g.bezierCurveTo(-20, -1, -37, -6, -36, -17 + flow);
+    if (id === 'monkey') g.bezierCurveTo(-36, -29 + flow, -23, -26 + flow, -26, -19 + flow);
+    g.lineCap = 'round';
+    g.lineWidth = 7;
+    g.strokeStyle = ANIMAL_INK;
+    g.stroke();
+    g.lineWidth = 4;
+    g.strokeStyle = colors.main;
+    g.stroke();
+    if (id === 'cheetah') {
+      circle(g,-28,-8,1.7,ANIMAL_INK);
+      circle(g,-33,-11,1.7,ANIMAL_INK);
+      circle(g,-36,-17+flow,2.4,colors.light);
+    }
+  } else {
+    circle(g,-16,-10,6,ANIMAL_INK);
+    circle(g,-16,-10,4,colors.main);
+  }
+
+  const earX = id === 'monkey' ? 18 : 12;
+  const earY = id === 'monkey' ? -32 : -42;
+  const radius = id === 'cheetah' ? 6 : 8;
+  for (const side of [-1, 1]) {
+    circle(g,earX*side,earY,radius,ANIMAL_INK);
+    circle(g,earX*side,earY,radius-1.5,colors.main);
+    circle(g,earX*side,earY,radius-3.5,colors.light);
+  }
+  if (id === 'monkey') {
+    polygon(g,colors.main,[[-7,-40],[-5,-46],[-1,-43],[4,-47],[4,-40]]);
+  }
+}
+
+function avatar(g,x,y,{ size=1,time=0,run=false,air=false,boost=false,smile=false,avatarImage=null,character=DEFAULT_CHARACTER }={}) {
+  const { id, colors } = character;
   const hop = run && !air ? Math.sin(time*(boost?25:17))*1.7 : 0;
   g.save();
   g.translate(Math.round(x),Math.round(y+hop));
@@ -365,16 +416,31 @@ function avatar(g,x,y,{ size=1,time=0,run=false,air=false,boost=false,smile=fals
     g.globalAlpha=1;
   }
   const flow = Math.sin(time*8);
-  polygon(g,'#663271',[[-9,-24],[-25,-24+flow],[-33-(boost?8:0),-19+flow*2],[-24,-14+flow],[-10,-16]]);
-  polygon(g,colors.scarf,[[-11,-23],[-25,-22+flow],[-34-(boost?6:0),-18+flow*2],[-22,-17+flow],[-10,-19]]);
-  rect(g, run ? -11+flow*3 : -11,-6,9,8,'#305861');
-  rect(g, run ? 3-flow*4 : 3,-6-(air?3:0),9,8,'#305861');
-  rect(g, run ? -11+flow*3 : -11,-2,8,3,'#e5ffda');
-  rect(g, run ? 3-flow*4 : 3,-2-(air?3:0),8,3,'#e5ffda');
+  animalSilhouette(g, character, flow);
+  polygon(g,ANIMAL_INK,[[-8,-15],[-23-(boost?8:0),-17+flow],[-22,-10+flow],[-8,-9]]);
+  polygon(g,colors.scarf,[[-10,-13],[-22-(boost?7:0),-15+flow],[-21,-12+flow],[-8,-10]]);
+  rect(g, run ? -11+flow*3 : -11,-6,9,8,ANIMAL_INK);
+  rect(g, run ? 3-flow*4 : 3,-6-(air?3:0),9,8,ANIMAL_INK);
+  rect(g, run ? -11+flow*3 : -11,-2,8,3,colors.main);
+  rect(g, run ? 3-flow*4 : 3,-2-(air?3:0),8,3,colors.main);
   const body=[[-13,-39],[-8,-43],[8,-43],[14,-39],[17,-33],[17,-15],[12,-8],[4,-5],[-7,-6],[-14,-10],[-18,-18],[-18,-33]];
   polygon(g,'#213452',body.map(([px,py])=>[px*1.12,py-1]));
   polygon(g,colors.main,body);
-  polygon(g,colors.light,[[-14,-30],[-11,-38],[-5,-41],[7,-41],[13,-37],[15,-29],[12,-15],[6,-11],[-5,-11],[-12,-15]]);
+  if (id === 'fox') {
+    polygon(g, colors.light, [[-17,-30],[-8,-25],[0,-29],[9,-25],[16,-30],[13,-17],[6,-12],[-6,-12],[-13,-17]]);
+  } else if (id === 'monkey') {
+    polygon(g, colors.light, [[-14,-27],[-11,-37],[-6,-39],[0,-35],[6,-39],[11,-37],[14,-27],[11,-16],[4,-13],[-5,-13],[-12,-17]]);
+  } else {
+    g.fillStyle = colors.light;
+    g.beginPath();
+    g.ellipse(0,-22,11,8,0,0,Math.PI*2);
+    g.fill();
+  }
+  if (id === 'cheetah') {
+    for (const [px,py] of [[-10,-37],[-4,-39],[3,-36],[12,-36],[-15,-28],[14,-28],[-14,-19],[14,-18]]) {
+      circle(g,px,py,1.5,ANIMAL_INK);
+    }
+  }
   if (avatarImage) {
     g.save();
     g.beginPath();
@@ -384,9 +450,13 @@ function avatar(g,x,y,{ size=1,time=0,run=false,air=false,boost=false,smile=fals
     g.drawImage(avatarImage,-13.5,-40.5,27,27);
     g.restore();
   } else {
-    const blink = sleep || (!smile && mod(time,4.7)>4.54);
+    const blink = !smile && mod(time,4.7)>4.54;
     rect(g,-7,-31,3,blink?1:5,'#253449');
     rect(g,5,-31,3,blink?1:5,'#253449');
+    if (id === 'cheetah') {
+      rect(g,-8,-26,2,4,ANIMAL_INK);
+      rect(g,7,-26,2,4,ANIMAL_INK);
+    }
     rect(g,-11,-24,4,2,'#f3a5ab');
     rect(g,9,-24,4,2,'#f3a5ab');
     if (smile) polygon(g,'#34435a',[[-4,-25],[5,-25],[3,-21],[-1,-20],[-4,-22]]);
@@ -395,12 +465,18 @@ function avatar(g,x,y,{ size=1,time=0,run=false,air=false,boost=false,smile=fals
       rect(g,-3,-24,1,1,'#34435a');
       rect(g,2,-24,1,1,'#34435a');
     }
-    rect(g,6,-36,4,2,'#f9ffdc');
+    if (id !== 'monkey') rect(g,-2,-25,4,2,ANIMAL_INK);
   }
-  rect(g,-10,-13,17,4,'#ee7aa8');
-  rect(g,-10,-10,17,2,'#a04982');
+  rect(g,-10,-13,17,4,colors.scarf);
+  rect(g,-10,-10,17,2,ANIMAL_INK);
   circle(g,6,-10,2,'#ffde9e');
   g.restore();
+}
+
+export function drawCharacterIcon(canvas, character) {
+  const context = canvas.getContext('2d');
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  avatar(context, 40, 58, { size: .95, time: 1, smile: true, character });
 }
 
 function drawPeer(g, peer, ownX, camera, time) {
@@ -410,15 +486,15 @@ function drawPeer(g, peer, ownX, camera, time) {
   const visibleX = Math.abs(x - ownX) < 13 ? ownX + 16 : x;
   avatar(g, visibleX, y, {
     size: .86, time, run: peer.state === 'run' && !mutedMotion.matches,
-    air: peer.air === true, boost: peer.boost === true, colors: peer.colors,
+    air: peer.air === true, boost: peer.boost === true, character: getCharacter(peer.character),
   });
-  rect(g, visibleX - 16, y - 49, 32, 11, '#1c1737e8');
-  rect(g, visibleX - 16, y - 39, 32, 1, peer.colors.main);
+  rect(g, visibleX - 16, y - 61, 32, 11, '#1c1737e8');
+  rect(g, visibleX - 16, y - 51, 32, 1, peer.colors.main);
   g.save();
   g.fillStyle = peer.colors.light;
   g.font = 'bold 8px monospace';
   g.textAlign = 'center';
-  g.fillText(`#${peer.label}`, visibleX, y - 41);
+  g.fillText(`#${peer.label}`, visibleX, y - 53);
   g.restore();
 }
 
@@ -538,7 +614,7 @@ export class Scene {
       for(const [x,y] of [[303,190],[414,177],[397,190],[430,159]]) gem(g,x,y,time);
       sparkle(g,343,143,6,'#f8f5b2');
       sparkle(g,405,134,4,'#e1ffce');
-      avatar(g,367,202,{size:1.55,time,run:!mutedMotion.matches,smile:true});
+      avatar(g,367,202,{size:1.55,time,run:!mutedMotion.matches,smile:true,character:quest.character});
       spiritArt(g, SPIRITS[0], 317, 154, time);
       spiritArt(g, SPIRITS[1], 413, 126, time);
       spiritArt(g, SPIRITS[2], 445, 148, time);
@@ -594,7 +670,7 @@ export class Scene {
     });
     if (quest.shields > 0 && !won) bubbleRing(g, player, quest.y / 2 - 23, 26, '#b3fff280');
     if(quest.invincible<=0||Math.floor(time*12)%2===0){
-      avatar(g,player,quest.y/2,{time,run:quest.state==='run'&&!mutedMotion.matches,air:!quest.grounded,boost,smile:quest.inputs.smile,avatarImage:this.photo});
+      avatar(g,player,quest.y/2,{time,run:quest.state==='run'&&!mutedMotion.matches,air:!quest.grounded,boost,smile:quest.inputs.smile,avatarImage:this.photo,character:quest.character});
     }
     if(quest.boss) bossArt(g,bossX,145,time,quest.boss);
     effects(g,quest,camera,player,bossX);

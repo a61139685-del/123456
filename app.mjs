@@ -1,9 +1,10 @@
 import { ACTIONS, SPIRITS, STAGES } from './levels.mjs?v=5';
-import { COMBO_SECONDS, Quest, MAX_HEARTS } from './game.mjs?v=5';
-import { Scene } from './scene.mjs?v=6';
+import { COMBO_SECONDS, Quest } from './game.mjs?v=7';
+import { Scene, drawCharacterIcon } from './scene.mjs?v=7';
+import { CHARACTERS, getCharacter } from './characters.mjs?v=7';
 import { CALIBRATION, FaceCamera } from './camera.mjs';
 import { Sound } from './audio.mjs?v=4';
-import { OnlineRoom, randomCode } from './multiplayer.mjs?v=6';
+import { OnlineRoom, randomCode } from './multiplayer.mjs?v=7';
 
 const byId = id => document.getElementById(id);
 const overlay = byId('screen-overlay');
@@ -26,6 +27,7 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const demoFromURL = new URLSearchParams(location.search).get('demo') === '1';
 const SCORE_KEY = 'face-quest-scores-v1';
 const SHORT_ROUTE_SCORE_KEY = 'face-quest-short-route-scores-v1';
+const CHARACTER_KEY = 'face-quest-character-v1';
 const compareScores = (a, b) => a.seconds - b.seconds || b.gems - a.gems;
 const STAGE_MUSIC = ['meadow', 'forest', 'castle'];
 const timeText = time => {
@@ -61,6 +63,8 @@ let cueKey = '';
 let comboKey = '';
 let onlineKey = '';
 let finishUntil = 0;
+let character = getCharacter();
+try { character = getCharacter(localStorage.getItem(CHARACTER_KEY)); } catch {}
 
 const quest = new Quest((kind, data) => {
   if (kind === 'victory') {
@@ -75,6 +79,57 @@ const quest = new Quest((kind, data) => {
     sound.play(kind, data);
   }
 });
+quest.init(demo, method, character.id);
+
+const characterPicker = byId('character-picker');
+const characterOptions = byId('character-options');
+const characterButtons = CHARACTERS.map(option => {
+  const choice = document.createElement('button');
+  choice.type = 'button';
+  choice.className = 'character-card';
+  choice.setAttribute('role', 'radio');
+  choice.style.setProperty('--skin', option.colors.scarf);
+  const portrait = document.createElement('canvas');
+  portrait.width = 66;
+  portrait.height = 62;
+  portrait.setAttribute('aria-hidden', 'true');
+  drawCharacterIcon(portrait, option);
+  const details = document.createElement('span');
+  const name = document.createElement('strong');
+  const trait = document.createElement('small');
+  name.textContent = option.name;
+  trait.textContent = option.trait;
+  details.append(name, trait);
+  choice.append(portrait, details);
+  choice.addEventListener('click', () => chooseCharacter(option));
+  return choice;
+});
+characterOptions.replaceChildren(...characterButtons);
+
+function updateCharacterPicker() {
+  characterButtons.forEach((choice, index) => {
+    const selected = CHARACTERS[index] === character;
+    choice.setAttribute('aria-checked', String(selected));
+    choice.tabIndex = selected ? 0 : -1;
+  });
+}
+
+function chooseCharacter(option) {
+  character = option;
+  quest.init(demo, method, character.id);
+  try { localStorage.setItem(CHARACTER_KEY, character.id); } catch {}
+  updateCharacterPicker();
+}
+
+characterOptions.addEventListener('keydown', event => {
+  const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  const next = (CHARACTERS.indexOf(character) + step + CHARACTERS.length) % CHARACTERS.length;
+  chooseCharacter(CHARACTERS[next]);
+  characterButtons[next].focus();
+});
+updateCharacterPicker();
 
 function scores(key) {
   try {
@@ -117,6 +172,7 @@ function updateOverlay(force = false) {
   if (!force && key === overlayKey) return;
   const focusInOverlay = overlay.contains(document.activeElement);
   overlayKey = key;
+  characterPicker.hidden = front !== 'home';
   overlay.className = 'screen-overlay';
   overlay.replaceChildren();
 
@@ -146,8 +202,8 @@ function updateOverlay(force = false) {
         button('改用鍵盤', 'fallback', 'secondary'),
         `<div class="steps">${steps}</div><div class="cal-progress" aria-hidden="true"><i id="cal-fill"></i></div>`);
     } else if (front === 'portrait') {
-      overlay.innerHTML = card('校準完成', '把你的臉借給小圓', '拍一張圓形頭像帶進遊戲。照片只留在這一次遊戲。<span id="photo-note"></span>',
-        button('拍照並開始', 'capture') + button('使用小圓原本的臉', 'play', 'secondary'));
+      overlay.innerHTML = card('校準完成', `把你的臉借給${character.name}`, '拍一張圓形頭像帶進遊戲。照片只留在這一次遊戲。<span id="photo-note"></span>',
+        button('拍照並開始', 'capture') + button('使用動物原本的臉', 'play', 'secondary'));
       byId('photo-note').textContent = photoNote;
     } else if (quest.state === 'countdown') {
       overlay.innerHTML = '<div id="ready-count" class="ready-count" aria-label="起跑倒數">3</div>';
@@ -162,7 +218,7 @@ function updateOverlay(force = false) {
         button('繼續遊戲', 'resume') + (method === 'camera' ? button('切換鍵盤', 'switch-input', 'secondary') : '') +
         button('回到首頁', 'home', 'secondary'));
     } else if (quest.state === 'failed') {
-      overlay.innerHTML = card('挑戰還沒結束', '小圓需要再試一次', quest.boss ? '重新挑戰撲克臉大魔王。' : '從最近的旗幟起跑，補滿愛心。',
+      overlay.innerHTML = card('挑戰還沒結束', `${character.name}再試一次`, quest.boss ? '重新挑戰撲克臉大魔王。' : '從最近的旗幟起跑，補滿愛心。',
         button('再試一次', 'retry') + (method === 'camera' ? button('切換鍵盤', 'switch-input', 'secondary') : '') +
         button('回到首頁', 'home', 'secondary'));
     } else if (quest.state === 'victory') {
@@ -183,7 +239,7 @@ function home() {
   scene.photo = null;
   front = 'home';
   method = 'keyboard';
-  quest.init(demo, method);
+  quest.init(demo, method, character.id);
   quest.state = 'home';
   resultSaved = false;
   photoNote = '';
@@ -195,7 +251,7 @@ function selectInput(selection) {
   sound.unlock();
   method = selection;
   front = 'intro';
-  quest.init(demo, selection === 'keyboard' && coarsePointer.matches ? 'touch' : selection);
+  quest.init(demo, selection === 'keyboard' && coarsePointer.matches ? 'touch' : selection, character.id);
   quest.state = 'home';
   introStarted = performance.now();
   introIndex = 0;
@@ -297,7 +353,7 @@ function showDialog(kind) {
     content = '<div id="scores-content"></div>';
   } else {
     content = `<div class="dialog-body">
-      <p>小圓會自動往右跑。遊玩前可選鏡頭或鍵盤，手機也可以用觸控按鈕。</p>
+      <p>先選動物造型，再選鏡頭或鍵盤開始。角色會自動往右跑，手機也可以用觸控按鈕。</p>
       <ul><li>歪頭或按住 <kbd>Shift</kbd> 加速，頭回正就恢復一般速度。</li>
       <li>張嘴或按 <kbd>Space</kbd> 跳躍。落地後先閉嘴，再做下一次跳躍。</li>
       <li>微笑或按 <kbd>X</kbd> 發射星光清除紫色藤蔓。</li>
@@ -456,7 +512,7 @@ function updateFront(now) {
       if (current !== introIndex) {
         introIndex = current;
         const title = ['表情消失的那天', '撲克臉大魔王', '最後的表情精靈'][current];
-        const text = ['在表情王國，居民都用表情說話。', '魔王用撲克牌封住了王國的表情，街上從此一片安靜。', '小圓還能做表情。把你的表情借給他，找回大家的笑容。'][current];
+        const text = ['在表情王國，居民都用表情說話。', '魔王用撲克牌封住了王國的表情，街上從此一片安靜。', `${character.name}還能做表情。和牠一起找回大家的笑容。`][current];
         overlay.querySelector('h2').textContent = title;
         overlay.querySelector('p').textContent = text;
       }
@@ -563,7 +619,7 @@ function updateHUD(now, inputs) {
     if (counter && counter.textContent !== value) counter.textContent = value;
   }
 
-  const currentHudKey = [stage, active, quest.gems, quest.hearts, Math.floor(quest.elapsed), percent, quest.state].join('/');
+  const currentHudKey = [stage, active, quest.gems, quest.hearts, quest.maxHearts, Math.floor(quest.elapsed), percent, quest.state].join('/');
   if (hudKey !== currentHudKey) {
     hudKey = currentHudKey;
     byId('stage-label').textContent = `0${stage+1} / ${STAGES[stage].name}`;
@@ -572,8 +628,8 @@ function updateHUD(now, inputs) {
     byId('arcade-id').hidden = active;
     byId('pause-button').hidden = !active || !['run', 'countdown', 'boss'].includes(quest.state);
     const hearts = byId('hearts');
-    hearts.setAttribute('aria-label', `生命 ${quest.hearts} / ${MAX_HEARTS}`);
-    hearts.innerHTML = `<span aria-hidden="true">${'♥'.repeat(quest.hearts)}<span class="empty">${'♥'.repeat(MAX_HEARTS-quest.hearts)}</span></span>`;
+    hearts.setAttribute('aria-label', `生命 ${quest.hearts} / ${quest.maxHearts}`);
+    hearts.innerHTML = `<span aria-hidden="true">${'♥'.repeat(quest.hearts)}<span class="empty">${'♥'.repeat(quest.maxHearts-quest.hearts)}</span></span>`;
     byId('gem-count').textContent = quest.gems;
     byId('timer').textContent = timeText(quest.elapsed);
     byId('progress-number').textContent = `${percent}%`;
@@ -685,7 +741,7 @@ function playerSnapshot(now) {
   const state = NETWORK_STATES[quest.state];
   if (front || !state || (state === 'finish' && now > finishUntil)) return null;
   return {
-    stage: quest.index, demo: quest.demo, state,
+    stage: quest.index, demo: quest.demo, state, character: quest.character.id,
     x: Math.round(quest.x), y: Math.round(quest.y), progress: Math.round(quest.progress * 100),
     air: !quest.grounded, boost: Boolean(quest.inputs.tilt),
   };
@@ -696,7 +752,7 @@ function updateOnlinePanel() {
   const players = [...peers.values()];
   const roomName = room === 'lobby' ? '公開房' : '朋友房';
   const signature = [status, room, more, ...players.map(player =>
-    `${player.id}:${player.demo}:${player.stage}:${player.progress}:${player.state}`)].join('/');
+    `${player.id}:${player.demo}:${player.stage}:${player.progress}:${player.state}:${player.character}`)].join('/');
   if (signature === onlineKey) return;
   onlineKey = signature;
   const ready = status === 'ready';
@@ -725,7 +781,7 @@ function updateOnlinePanel() {
     const name = document.createElement('strong');
     const location = document.createElement('span');
     name.style.setProperty('--peer', player.colors.main);
-    name.textContent = `玩家 ${player.label}`;
+    name.textContent = `${getCharacter(player.character).name} ${player.label}`;
     const activity = PLAYER_STATUS[player.state] || `${player.progress}%`;
     location.textContent = `${player.demo ? '展示 · ' : ''}${STAGES[player.stage].name} ${activity}`;
     row.append(name, location);

@@ -32,6 +32,21 @@ h1,h2,h3,p{margin:0}
 h1{font-size:40px;font-weight:900;letter-spacing:.045em;line-height:1.18;margin-top:6px}
 .score-link{display:flex;align-items:center;gap:8px;color:#e9e0fa;padding:0 13px;font-weight:650}
 .score-link span:first-child{font-size:17px;color:#f5d693}
+.character-picker{margin:0 0 15px}
+.character-picker h2{margin-bottom:8px;font-size:14px;color:#e7e0fa}
+.character-options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.character-card{min-height:60px;display:flex;align-items:center;gap:8px;text-align:left;padding:4px 9px;background:#1e1b34;border:1px solid var(--border);border-radius:11px}
+.character-card:hover{background:#282343;border-color:var(--skin)}
+.character-card[aria-checked="true"]{background:linear-gradient(100deg,color-mix(in srgb,var(--skin) 17%,#201b36),#221d37);border-color:var(--skin);box-shadow:inset 0 0 0 1px var(--skin)}
+.character-card canvas{width:52px;height:49px;flex:none;image-rendering:pixelated}
+.character-card strong,.character-card small{display:block;line-height:1.28}
+.character-card strong{font-size:14px;color:#faf6ff}
+.character-card small{font-size:11px;color:#d8cee9;margin-top:2px}
+@media (max-width:650px){
+  .character-options{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .character-card{gap:4px;padding:3px 6px;min-height:49px}
+  .character-card canvas{width:43px;height:41px}
+}
 .play-layout{display:grid;grid-template-columns:minmax(0,1fr) 276px;gap:15px;align-items:stretch}
 .arcade,.panel{border:1px solid var(--border);border-radius:15px;overflow:hidden;background:var(--panel)}
 .arcade{display:flex;flex-direction:column}
