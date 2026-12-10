@@ -1,9 +1,10 @@
+import { Challenge } from "./challenge.mjs";
 import { galleryAudio } from "./audio.mjs";
 import { demoPose, ease, mirroredPoints, prepare, Round } from "./pose.mjs";
 
 const el = Object.fromEntries([...document.querySelectorAll("[id]")].map(node => [node.id, node]));
 const audio = galleryAudio(el.musicSetting, el.effectsSetting);
-const works = prepare(await (await fetch("./works.json")).json());
+const works = prepare(await (await fetch("./works.json?v=challenge1")).json());
 const { canvas, video } = el;
 const ctx = canvas.getContext("2d", { alpha: false });
 const bones = [[0, 1], [0, 2], [1, 2], [1, 3], [2, 4], [3, 5], [4, 6]];
@@ -13,6 +14,22 @@ let trackerPromise, tracker, stream, frameId, pose, round, art, picture, answer;
 let mode = "", demoIndex = 0, ticket = 0, view = false;
 let started, revealed, timestamp = 0, lastVideo = -1, lastInference = -Infinity;
 const trail = [];
+const challenge = new Challenge(el, {
+  begin: () => reset(),
+  exit: () => {
+    challenge.clear();
+    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+    entry();
+    el.soloChallenge.focus({ preventScroll: true });
+  },
+  finish: () => {
+    audio.stop();
+    release();
+    el.panel.hidden = true;
+    el.results.hidden = false;
+    el.view.hidden = el.stop.hidden = true;
+  },
+}, works);
 
 function status(message) {
   if (el.status.textContent !== message) el.status.textContent = message;
@@ -35,7 +52,8 @@ function entry() {
   reset();
   el.gallery.dataset.screen = "entry";
   el.entry.hidden = el.cover.hidden = false;
-  el.stage.hidden = el.panel.hidden = canvas.hidden = true;
+  el.stage.hidden = el.panel.hidden = canvas.hidden = el.opponent.hidden = true;
+  el.gallery.removeAttribute("data-room");
   el.entryStatus.textContent = "鏡頭畫面只在你的裝置上處理。";
 }
 
@@ -47,7 +65,8 @@ function setup(kind) {
   reset();
   el.gallery.dataset.screen = "play";
   el.entry.hidden = el.cover.hidden = true;
-  el.stage.hidden = el.panel.hidden = canvas.hidden = false;
+  el.stage.hidden = el.panel.hidden = canvas.hidden = el.stop.hidden = false;
+  challenge.enterPlay();
   el.stop.textContent = kind === "camera" ? "關閉鏡頭" : "結束示範";
   el.mode.textContent = kind === "camera" ? "即時鏡頭" : "無鏡頭示範";
   ctx.fillStyle = "#211f19";
@@ -89,8 +108,11 @@ async function startCamera() {
     stream = input;
     stream.getVideoTracks()[0]?.addEventListener("ended", () => {
       if (token === ticket) {
-        entry();
-        el.entryStatus.textContent = "鏡頭已中斷，可以重開鏡頭或試玩示範。";
+        if (challenge.kind && challenge.ready) challenge.finish("鏡頭已中斷，保留目前分數。");
+        else {
+          entry();
+          el.entryStatus.textContent = "鏡頭已中斷，可以重開鏡頭或試玩示範。";
+        }
       }
     });
     video.srcObject = input;
@@ -102,6 +124,7 @@ async function startCamera() {
     const detector = await loadTracker();
     if (token !== ticket) return;
     tracker = detector;
+    challenge.prepare();
     status("做一個動作，再停住約一秒。");
   } catch (error) {
     if (token !== ticket) return;
@@ -131,7 +154,7 @@ function reset() {
 }
 
 function next() {
-  if (!art || !mode) return;
+  if (!art || !mode || !challenge.canPlay()) return;
   audio.play("next");
   if (mode === "demo") demoIndex = (demoIndex + 1) % works.length;
   reset();
@@ -141,7 +164,7 @@ function reveal(match) {
   art = match.art;
   audio.play("match");
   const selected = art;
-  el.step.textContent = "找到最像的作品";
+  el.step.textContent = challenge.track.has(art.id) ? "這幅作品已得過分" : "找到最像的作品";
   el.title.textContent = art.title;
   el.credit.textContent = art.credit;
   el.prompt.textContent = art.question;
@@ -175,15 +198,28 @@ function reveal(match) {
 }
 
 function choose(i) {
-  if (!art || answer !== null) return;
+  if (!art || answer !== null || !challenge.canPlay()) return;
+  const buttons = [...el.choices.children];
+  if (i !== art.answer) {
+    audio.play("reveal");
+    for (const button of buttons) button.classList.remove("bad");
+    buttons[i].classList.add("bad");
+    el.feedback.textContent = "再看看畫裡的線索。\n" + art.hint;
+    el.feedback.hidden = false;
+    status("你可以再試一次，或進入下一輪。");
+    return;
+  }
+
   answer = i;
-  audio.play(i === art.answer ? "correct" : "reveal");
-  [...el.choices.children].forEach((button, index) => {
+  audio.play("correct");
+  buttons.forEach((button, index) => {
     button.disabled = true;
-    if (index === art.answer) button.classList.add("good");
-    else if (index === i) button.classList.add("bad");
+    button.classList.remove("bad");
+    if (index === i) button.classList.add("good");
   });
-  const result = i === art.answer ? "答對了！" : "答案是第 " + (art.answer + 1) + " 項。";
+  const earned = challenge.score(art, i);
+  const result = earned ? "答對了，加一分！"
+    : challenge.kind ? "答對了。這幅作品已得過分。" : "答對了！";
   el.feedback.textContent = result + "\n" + art.note;
   el.feedback.hidden = false;
   status("按空白鍵或點選「下一輪」。");
@@ -297,11 +333,17 @@ function draw(now) {
     tracker?.close();
     tracker = null;
     trackerPromise = null;
-    entry();
-    el.entryStatus.textContent = "姿勢辨識中斷。請重開鏡頭或試玩示範。";
+    if (challenge.kind && challenge.ready) challenge.finish("姿勢辨識中斷，保留目前分數。");
+    else {
+      entry();
+      el.entryStatus.textContent = "姿勢辨識中斷。請重開鏡頭或試玩示範。";
+    }
     return;
   }
-  if (!art && (mode === "demo" || tracker)) {
+  challenge.update(pose, art);
+  const playing = challenge.canPlay();
+  if (!mode) return;
+  if (!art && playing && (mode === "demo" || tracker)) {
     const picking = mode !== "demo" || now - started >= 850;
     const progress = picking ? round.update(pose, now, works) : 0;
     el.meter.value = progress;
@@ -336,16 +378,24 @@ el.demo.addEventListener("click", () => {
   setup("demo");
   demoIndex = 0;
   status("正在演出示範姿勢。");
+  challenge.prepare();
   frameId = requestAnimationFrame(draw);
 });
 el.stop.addEventListener("click", () => {
   const startButton = mode === "demo" ? el.demo : el.camera;
+  if (challenge.kind) {
+    challenge.clear();
+    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+  }
   entry();
   startButton.focus({ preventScroll: true });
 });
 el.view.addEventListener("click", toggle);
 el.next.addEventListener("click", next);
-window.addEventListener("pagehide", entry);
+window.addEventListener("pagehide", () => {
+  challenge.clear();
+  entry();
+});
 document.addEventListener("keydown", event => {
   if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
   const key = event.key.toLowerCase();

@@ -6,7 +6,7 @@
   <meta name="description" content="做一個姿勢，從 20 幅原畫找出最像的一幅，然後看畫解謎。">
   <meta name="theme-color" content="#f1eadc">
   <title>名畫姿勢美術館</title>
-  <link rel="stylesheet" href="./style.css?v=exhibition1">
+  <link rel="stylesheet" href="./style.css?v=challenge1">
 </head>
 <body>
   <header class="site-head">
@@ -21,6 +21,23 @@
     </div>
   </header>
   <main data-screen="entry" id="gallery">
+    <section id="challengeBar" class="challenge-bar" aria-label="限時挑戰" hidden>
+      <div class="challenge-heading">
+        <p id="challengeName">兩分鐘挑戰</p>
+        <button id="leaveChallenge" class="plain slim" type="button">退出挑戰</button>
+      </div>
+      <div class="challenge-stats">
+        <div><span>剩餘時間</span><time id="countdown">02:00</time></div>
+        <div><span>你的答對數</span><strong id="score">0</strong></div>
+        <div id="opponentStat" hidden><span>對手答對數</span><strong id="opponentScore">0</strong></div>
+      </div>
+      <p id="challengeState" class="challenge-state" role="status"></p>
+      <div id="inviteControls" class="invite-controls" hidden>
+        <label for="inviteLink">邀請連結</label>
+        <input id="inviteLink" type="url" readonly>
+        <button id="copyInvite" class="outline slim" type="button">複製連結</button>
+      </div>
+    </section>
     <section class="intro" id="entry" aria-labelledby="intro-title">
       <p class="gallery-label">互動展覽<span></span>20 幅名畫</p>
       <h1 id="intro-title">名畫姿勢<span>美術館</span></h1>
@@ -28,6 +45,10 @@
       <div class="actions">
         <button id="camera" class="primary" type="button">開啟鏡頭</button>
         <button id="demo" class="outline" type="button">試玩示範</button>
+      </div>
+      <div id="challengeMenu" class="challenge-menu">
+        <button id="soloChallenge" class="outline" type="button">兩分鐘挑戰</button>
+        <button id="createRoom" class="outline" type="button">邀請好友對戰</button>
       </div>
       <p id="entryStatus" class="entry-status" role="status">鏡頭畫面只在你的裝置上處理。</p>
     </section>
@@ -56,8 +77,18 @@
         <canvas id="canvas" width="1280" height="720" aria-label="姿勢辨識畫面" hidden></canvas>
         <img id="original" alt="" hidden>
       </div>
-      <div class="stage-foot"><p id="status" role="status">鏡頭畫面只在你的裝置上處理。</p></div>
+      <div class="stage-foot">
+        <p id="status" role="status">鏡頭畫面只在你的裝置上處理。</p>
+      </div>
       <video id="video" autoplay playsinline muted hidden></video>
+    </section>
+
+    <section class="opponent" id="opponent" aria-labelledby="opponentTitle" hidden>
+      <div class="stage-head"><h2 id="opponentTitle">對手</h2></div>
+      <div class="viewport">
+        <canvas id="opponentCanvas" width="640" height="360" aria-label="對手的即時姿勢"></canvas>
+      </div>
+      <div class="stage-foot"><p id="opponentStatus">等待對手連線。</p></div>
     </section>
 
     <section class="panel" id="panel" aria-labelledby="title" hidden>
@@ -73,7 +104,13 @@
         <a id="source" class="source" target="_blank" rel="noopener noreferrer" hidden>查看作品來源</a>
       </div>
     </section>
+    <section id="results" class="results" aria-labelledby="resultTitle" hidden>
+      <h2 id="resultTitle" tabindex="-1">挑戰結束</h2>
+      <p id="resultScore"></p>
+      <p id="resultOpponent" hidden></p>
+      <button id="restartChallenge" class="primary" type="button">返回挑戰選單</button>
+    </section>
   </main>
-  <script type="module" src="./app.mjs?v=exhibition1"></script>
+  <script type="module" src="./app.mjs?v=challenge1"></script>
 </body>
 </html>
