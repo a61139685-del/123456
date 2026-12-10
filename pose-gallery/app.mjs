@@ -1,5 +1,6 @@
 import { Challenge } from "./challenge.mjs";
 import { galleryAudio } from "./audio.mjs";
+import { AnswerHold, handNumber } from "./fingers.mjs";
 import { demoPose, ease, mirroredPoints, prepare, Round } from "./pose.mjs";
 
 const el = Object.fromEntries([...document.querySelectorAll("[id]")].map(node => [node.id, node]));
@@ -14,6 +15,10 @@ let trackerPromise, tracker, stream, frameId, pose, round, art, picture, answer;
 let mode = "", demoIndex = 0, ticket = 0, view = false;
 let started, revealed, timestamp = 0, lastVideo = -1, lastInference = -Infinity;
 const trail = [];
+const answerHold = new AnswerHold();
+let visionPromise, handTracker, handPromise, handFailed = false;
+let lastHandFrame = -1, lastHandAt = -Infinity;
+
 const challenge = new Challenge(el, {
   begin: () => reset(),
   exit: () => {
@@ -26,6 +31,7 @@ const challenge = new Challenge(el, {
     audio.stop();
     release();
     el.panel.hidden = true;
+    el.handAnswer.hidden = true;
     el.results.hidden = false;
     el.view.hidden = el.stop.hidden = true;
   },
@@ -44,6 +50,8 @@ function release() {
   mode = "";
   lastVideo = -1;
   lastInference = -Infinity;
+  lastHandFrame = -1;
+  lastHandAt = -Infinity;
 }
 
 function entry() {
@@ -77,8 +85,7 @@ function setup(kind) {
 async function loadTracker() {
   if (!trackerPromise) {
     trackerPromise = (async () => {
-      const { FilesetResolver, PoseLandmarker } = await import("./vendor/vision_bundle.mjs");
-      const wasm = await FilesetResolver.forVisionTasks("./vendor/wasm");
+      const { vision: { PoseLandmarker }, wasm } = await loadVision();
       return PoseLandmarker.createFromOptions(wasm, {
         baseOptions: { modelAssetPath: "./vendor/pose.task" },
         runningMode: "VIDEO",
@@ -87,6 +94,31 @@ async function loadTracker() {
     })().catch(error => { trackerPromise = null; throw error; });
   }
   return trackerPromise;
+}
+
+function loadVision() {
+  visionPromise ||= (async () => {
+    const vision = await import("./vendor/vision_bundle.mjs");
+    const wasm = await vision.FilesetResolver.forVisionTasks("./vendor/wasm");
+    return { vision, wasm };
+  })().catch(error => { visionPromise = null; throw error; });
+  return visionPromise;
+}
+
+function prepareHands() {
+  if (handPromise || handTracker) return handPromise;
+  handFailed = false;
+  handPromise = (async () => {
+    const { vision: { HandLandmarker }, wasm } = await loadVision();
+    handTracker = await HandLandmarker.createFromOptions(wasm, {
+      baseOptions: { modelAssetPath: "./vendor/hand.task" },
+      runningMode: "VIDEO",
+      numHands: 2,
+      minHandDetectionConfidence: .6,
+      minHandPresenceConfidence: .65,
+    });
+  })().catch(() => { handFailed = true; }).finally(() => { handPromise = null; });
+  return handPromise;
 }
 
 async function startCamera() {
@@ -124,6 +156,12 @@ async function startCamera() {
     const detector = await loadTracker();
     if (token !== ticket) return;
     tracker = detector;
+    const hands = prepareHands();
+    if (hands && challenge.kind) {
+      status("正在載入手勢辨識……");
+      await hands;
+      if (token !== ticket) return;
+    }
     challenge.prepare();
     status("做一個動作，再停住約一秒。");
   } catch (error) {
@@ -141,6 +179,8 @@ function reset() {
   answer = null;
   view = false;
   trail.length = 0;
+  answerHold.reset();
+  el.handAnswer.hidden = true;
   started = performance.now();
   round = new Round(mode === "camera" ? pose : null, mode === "demo");
   el.step.textContent = "姿勢配對";
@@ -194,11 +234,13 @@ function reveal(match) {
   };
   image.onerror = () => { if (art === selected) status("原畫載入失敗，但這一題仍可作答。"); };
   image.src = "./assets/" + art.id + ".webp";
-  status("點選答案，或按 1–3 作答。");
+  el.handAnswer.hidden = mode !== "camera";
+  status(mode === "camera" ? "用手勢選答案，或點選選項。" : "點選答案，或按 1–3 作答。");
 }
 
 function choose(i) {
   if (!art || answer !== null || !challenge.canPlay()) return;
+  answerHold.reset();
   const buttons = [...el.choices.children];
   if (i !== art.answer) {
     audio.play("reveal");
@@ -211,6 +253,7 @@ function choose(i) {
   }
 
   answer = i;
+  el.handAnswer.hidden = true;
   audio.play("correct");
   buttons.forEach((button, index) => {
     button.disabled = true;
@@ -231,6 +274,7 @@ function toggle() {
   el.original.hidden = !view;
   canvas.hidden = view;
   el.view.innerHTML = view ? "回到動作 <kbd>E</kbd>" : "看原畫 <kbd>E</kbd>";
+  answerHold.reset();
 }
 
 function line(a, b, color, width) {
@@ -253,7 +297,8 @@ function cameraFrame(now) {
   ctx.scale(-1, 1);
   ctx.drawImage(video, x, y, w, h);
   ctx.restore();
-  if (!tracker || video.currentTime === lastVideo || now - lastInference < 34) return pose;
+  const interval = art && answer === null && handTracker ? 94 : 34;
+  if (!tracker || video.currentTime === lastVideo || now - lastInference < interval) return pose;
   timestamp = Math.max(timestamp + 1, now);
   lastVideo = video.currentTime;
   lastInference = now;
@@ -265,6 +310,40 @@ function cameraFrame(now) {
     const fresh = [x + (1 - p.x) * w, y + p.y * h];
     return pose ? fresh.map((v, j) => .45 * v + .55 * pose[i][j]) : fresh;
   });
+}
+
+function readAnswerHand(now) {
+  let label = "在鏡頭前用一隻手比 1、2 或 3。";
+  let progress = 0;
+  if (view) label = "回到鏡頭畫面就能用手勢作答。";
+  else if (handFailed) label = "手勢辨識暫時無法使用。你可以點選答案或按 1、2、3。";
+  else if (!handTracker) label = "正在載入手勢辨識……";
+  else if (video.readyState >= 2 && video.currentTime !== lastHandFrame && now - lastHandAt >= 72) {
+    lastHandFrame = video.currentTime;
+    lastHandAt = now;
+    try {
+      const { landmarks, worldLandmarks } = handTracker.detectForVideo(video, now);
+      const numbers = landmarks.map((_, i) => handNumber(worldLandmarks[i])).filter(n => n !== null);
+      const { number, progress: held, submit } = answerHold.update(numbers.length === 1 ? numbers[0] : null, now);
+      progress = held;
+      if (number) label = "已辨識 " + number + "，請保持一下。";
+      else if (!answerHold.armed) label = "先放下手或握拳，再比出選項的數字。";
+      if (submit) {
+        choose(number - 1);
+        if (answer === null) {
+          label = "先放下手或握拳，再比另一個數字。";
+          progress = 0;
+        }
+      }
+    } catch {
+      handTracker?.close();
+      handTracker = null;
+      handFailed = true;
+      label = "手勢辨識暫時無法使用。你可以點選答案或按 1、2、3。";
+    }
+  } else if (handTracker) return;
+  if (el.handLabel.textContent !== label) el.handLabel.textContent = label;
+  el.handMeter.value = progress;
 }
 
 function demoFrame(now) {
@@ -353,6 +432,7 @@ function draw(now) {
     else if (progress > 0) status("保持現在的姿勢，正在比對 20 幅作品。");
     else if (mode === "camera") status("做一個動作，再停住約一秒。");
   }
+  if (art && playing && mode === "camera" && answer === null) readAnswerHand(now);
   if (!view) {
     relief(now);
     if (pose) {

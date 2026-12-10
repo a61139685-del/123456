@@ -295,3 +295,17 @@ main[data-room] .viewport { aspect-ratio: 16 / 9; }
   main[data-room] .viewport { border-width: 4px; }
   main[data-room] .stage-foot { align-items: flex-start; }
 }
+
+.hand-answer {
+  display: grid;
+  gap: 7px;
+  padding: 10px 11px;
+  border-left: 2px solid var(--pine);
+  background: #e3e7d7;
+  line-height: 1.5;
+  font-size: .92rem;
+}
+.hand-answer progress { background: #c7cec0; }
+.hand-answer progress::-webkit-progress-bar { background: #c7cec0; }
+.hand-answer progress::-webkit-progress-value { background: var(--pine); }
+.hand-answer progress::-moz-progress-bar { background: var(--pine); }

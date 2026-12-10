@@ -6,7 +6,7 @@
   <meta name="description" content="做一個姿勢，從 20 幅原畫找出最像的一幅，然後看畫解謎。">
   <meta name="theme-color" content="#f1eadc">
   <title>名畫姿勢美術館</title>
-  <link rel="stylesheet" href="./style.css?v=challenge1">
+  <link rel="stylesheet" href="./style.css?v=hands1">
 </head>
 <body>
   <header class="site-head">
@@ -97,6 +97,10 @@
       <p id="credit" class="credit" hidden></p>
       <progress id="meter" max="1" value="0" aria-label="姿勢穩定時間"></progress>
       <p id="prompt" class="prompt">讓臉、雙肩、手肘和手腕入鏡，做一個姿勢後停住約一秒。</p>
+      <section class="hand-answer" id="handAnswer" aria-label="手勢作答" hidden>
+        <p id="handLabel">在鏡頭前用一隻手比 1、2 或 3。</p>
+        <progress id="handMeter" max="1" value="0" aria-label="手勢確認進度"></progress>
+      </section>
       <div id="choices" class="choices" hidden></div>
       <p id="feedback" class="feedback" role="status" hidden></p>
       <div class="panel-actions">
@@ -111,6 +115,6 @@
       <button id="restartChallenge" class="primary" type="button">返回挑戰選單</button>
     </section>
   </main>
-  <script type="module" src="./app.mjs?v=challenge1"></script>
+  <script type="module" src="./app.mjs?v=hands1"></script>
 </body>
 </html>
