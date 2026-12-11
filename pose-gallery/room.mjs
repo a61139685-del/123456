@@ -1,20 +1,23 @@
-const endpoint = "https://pose-gallery-rooms.nimblealbatross1.chatgpt.site/room";
+const service = "https://pose-gallery-rooms.nimblealbatross1.chatgpt.site";
 const roomKey = /^[a-f0-9]{32}$/;
 const random = () => crypto.randomUUID().replaceAll("-", "");
 
 export function readInvite() {
-  const key = new URLSearchParams(location.hash.slice(1)).get("room");
-  return roomKey.test(key || "") ? key : null;
+  const params = new URLSearchParams(location.hash.slice(1));
+  const puzzle = params.has("puzzle");
+  const key = params.get(puzzle ? "puzzle" : "room");
+  return roomKey.test(key || "") ? { key, puzzle } : null;
 }
 
-export function makeInvite(key) {
+export function makeInvite(key, puzzle = false) {
   const url = new URL(location.href);
-  url.hash = new URLSearchParams({ room: key });
+  url.hash = new URLSearchParams({ [puzzle ? "puzzle" : "room"]: key });
   return url.href;
 }
 
 export class Room {
-  constructor(key, receive, problem) {
+  constructor(key, receive, problem, puzzle = false) {
+    this.endpoint = service + (puzzle ? "/puzzle" : "/room");
     this.host = !key;
     this.key = key || random();
     this.token = random();
@@ -45,7 +48,7 @@ export class Room {
   async poll() {
     const sent = performance.now();
     try {
-      const result = await fetch(endpoint, {
+      const result = await fetch(this.endpoint, {
         ...this.packet(this.joined ? {} : { create: this.host, join: !this.host }),
         signal: AbortSignal.timeout(4500),
       });
@@ -76,6 +79,6 @@ export class Room {
     if (this.closed) return;
     this.closed = true;
     clearTimeout(this.timer);
-    if (this.joined) fetch(endpoint, { ...this.packet({ leave: true }), keepalive: true }).catch(() => {});
+    if (this.joined) fetch(this.endpoint, { ...this.packet({ leave: true }), keepalive: true }).catch(() => {});
   }
 }

@@ -1,11 +1,11 @@
 @font-face {
   font-family: Gallery;
-  src: url("./assets/GalleryTC.otf") format("opentype");
+  src: url("./assets/GalleryTC.otf?v=puzzle1") format("opentype");
   font-display: swap;
 }
 @font-face {
   font-family: Exhibition;
-  src: url("./assets/ExhibitionTC.woff2") format("woff2");
+  src: url("./assets/ExhibitionTC.woff2?v=puzzle1") format("woff2");
   font-display: swap;
 }
 :root {
@@ -309,3 +309,57 @@ main[data-room] .viewport { aspect-ratio: 16 / 9; }
 .hand-answer progress::-webkit-progress-bar { background: #c7cec0; }
 .hand-answer progress::-webkit-progress-value { background: var(--pine); }
 .hand-answer progress::-moz-progress-bar { background: var(--pine); }
+
+.puzzle-memory, .puzzle-progress { grid-column: 1 / -1; }
+.puzzle-memory h2, .puzzle-progress h2 { font: 400 clamp(1.45rem, 3vw, 2.4rem) var(--serif); }
+.puzzle-memory p, .puzzle-progress p { color: var(--muted); line-height: 1.6; }
+.memory-works {
+  margin-top: 17px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: clamp(8px, 2vw, 20px);
+}
+.memory-works img {
+  display: block;
+  width: 100%;
+  height: clamp(120px, 23vh, 250px);
+  object-fit: contain;
+  padding: 5px;
+  background: var(--wine);
+}
+.memory-works figcaption {
+  display: block;
+  padding: 5px 0;
+  font-size: .86rem;
+}
+.puzzle-progress {
+  display: grid;
+  gap: 12px;
+  border-block: 1px solid var(--rule);
+  padding: 14px 0 17px;
+}
+.puzzle-progress ol {
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+}
+.puzzle-progress ol:empty { display: none; }
+.puzzle-progress li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 8px 4px 4px;
+  border: 1px solid var(--rule);
+  font-size: .85rem;
+}
+.puzzle-progress img { width: 28px; height: 34px; object-fit: cover; }
+@media (max-width: 680px) {
+  .memory-works { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .memory-works img { height: clamp(64px, 10svh, 100px); padding: 3px; }
+  .memory-works figcaption { font-size: .81rem; }
+  main[data-room][data-memory] .challenge-heading button { padding-inline: 3px; }
+}

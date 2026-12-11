@@ -6,7 +6,7 @@
   <meta name="description" content="做一個姿勢，從 20 幅原畫找出最像的一幅，然後看畫解謎。">
   <meta name="theme-color" content="#f1eadc">
   <title>名畫姿勢美術館</title>
-  <link rel="stylesheet" href="./style.css?v=hands1">
+  <link rel="stylesheet" href="./style.css?v=puzzle1">
 </head>
 <body>
   <header class="site-head">
@@ -28,7 +28,7 @@
       </div>
       <div class="challenge-stats">
         <div><span>剩餘時間</span><time id="countdown">02:00</time></div>
-        <div><span>你的答對數</span><strong id="score">0</strong></div>
+        <div><span id="scoreLabel">你的答對數</span><strong id="score">0</strong></div>
         <div id="opponentStat" hidden><span>對手答對數</span><strong id="opponentScore">0</strong></div>
       </div>
       <p id="challengeState" class="challenge-state" role="status"></p>
@@ -49,6 +49,7 @@
       <div id="challengeMenu" class="challenge-menu">
         <button id="soloChallenge" class="outline" type="button">兩分鐘挑戰</button>
         <button id="createRoom" class="outline" type="button">邀請好友對戰</button>
+        <button id="createPuzzle" class="outline" type="button">雙人拼畫</button>
       </div>
       <p id="entryStatus" class="entry-status" role="status">鏡頭畫面只在你的裝置上處理。</p>
     </section>
@@ -64,6 +65,12 @@
         <a href="https://commons.wikimedia.org/wiki/File:Fragonard_-_swing.jpg" target="_blank" rel="noopener noreferrer" aria-label="查看《鞦韆》的作品來源">作品來源</a>
       </figcaption>
     </figure>
+
+    <section id="puzzleMemory" class="puzzle-memory" aria-labelledby="memoryTitle" hidden>
+      <h2 id="memoryTitle">記住這 10 幅畫</h2>
+      <p id="memoryTip"></p>
+      <div id="memoryWorks" class="memory-works"></div>
+    </section>
 
     <section class="stage" id="stage" aria-label="互動展台" hidden>
       <div class="stage-head">
@@ -108,6 +115,13 @@
         <a id="source" class="source" target="_blank" rel="noopener noreferrer" hidden>查看作品來源</a>
       </div>
     </section>
+    <section id="puzzleProgress" class="puzzle-progress" aria-labelledby="puzzleTitle" hidden>
+      <div>
+        <h2 id="puzzleTitle">拼畫紀錄</h2>
+        <p id="puzzleLive" role="status">等兩人一起擺好姿勢。</p>
+      </div>
+      <ol id="puzzleCompleted" aria-label="已完成作品"></ol>
+    </section>
     <section id="results" class="results" aria-labelledby="resultTitle" hidden>
       <h2 id="resultTitle" tabindex="-1">挑戰結束</h2>
       <p id="resultScore"></p>
@@ -115,6 +129,6 @@
       <button id="restartChallenge" class="primary" type="button">返回挑戰選單</button>
     </section>
   </main>
-  <script type="module" src="./app.mjs?v=hands1"></script>
+  <script type="module" src="./app.mjs?v=puzzle1"></script>
 </body>
 </html>

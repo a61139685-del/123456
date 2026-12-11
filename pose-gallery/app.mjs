@@ -1,4 +1,4 @@
-import { Challenge } from "./challenge.mjs";
+import { Challenge } from "./challenge.mjs?v=puzzle1";
 import { galleryAudio } from "./audio.mjs";
 import { AnswerHold, handNumber } from "./fingers.mjs";
 import { demoPose, ease, mirroredPoints, prepare, Round } from "./pose.mjs";
@@ -21,6 +21,7 @@ let lastHandFrame = -1, lastHandAt = -Infinity;
 
 const challenge = new Challenge(el, {
   begin: () => reset(),
+  completed: () => audio.play("match"),
   exit: () => {
     challenge.clear();
     if (location.hash) history.replaceState(null, "", location.pathname + location.search);
@@ -76,7 +77,8 @@ function setup(kind) {
   el.stage.hidden = el.panel.hidden = canvas.hidden = el.stop.hidden = false;
   challenge.enterPlay();
   el.stop.textContent = kind === "camera" ? "關閉鏡頭" : "結束示範";
-  el.mode.textContent = kind === "camera" ? "即時鏡頭" : "無鏡頭示範";
+  const source = kind === "camera" ? "即時鏡頭" : "無鏡頭示範";
+  el.mode.textContent = challenge.cooperative ? source + "・" + challenge.puzzle.side + "半" : source;
   ctx.fillStyle = "#211f19";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   return ticket;
@@ -156,7 +158,7 @@ async function startCamera() {
     const detector = await loadTracker();
     if (token !== ticket) return;
     tracker = detector;
-    const hands = prepareHands();
+    const hands = challenge.cooperative ? null : prepareHands();
     if (hands && challenge.kind) {
       status("正在載入手勢辨識……");
       await hands;
@@ -354,7 +356,8 @@ function demoFrame(now) {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   for (let x = 0; x < canvas.width; x += 48) line([x, 0], [x, canvas.height], "#e3dcb511", 1);
   for (let y = 0; y < canvas.height; y += 48) line([0, y], [canvas.width, y], "#e3dcb511", 1);
-  return demoPose(works[demoIndex], now - started, canvas);
+  const sample = challenge.cooperative ? challenge.puzzle.nextDemo() : works[demoIndex];
+  return demoPose(sample, now - started, canvas);
 }
 
 function relief(now) {
@@ -403,7 +406,12 @@ function relief(now) {
 }
 
 function draw(now) {
+  const playing = challenge.canPlay();
   if (!mode) return;
+  if (challenge.phase === "memory") {
+    frameId = requestAnimationFrame(draw);
+    return;
+  }
   ctx.fillStyle = "#211f19";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   try {
@@ -420,8 +428,6 @@ function draw(now) {
     return;
   }
   challenge.update(pose, art);
-  const playing = challenge.canPlay();
-  if (!mode) return;
   if (!art && playing && (mode === "demo" || tracker)) {
     const picking = mode !== "demo" || now - started >= 850;
     const progress = picking ? round.update(pose, now, works) : 0;
@@ -433,6 +439,11 @@ function draw(now) {
     else if (mode === "camera") status("做一個動作，再停住約一秒。");
   }
   if (art && playing && mode === "camera" && answer === null) readAnswerHand(now);
+  if (challenge.cooperative && challenge.phase === "running") {
+    if (mode === "demo") status("正在示範《" + challenge.puzzle.nextDemo().title + "》。");
+    else if (pose) status("請用畫面" + challenge.puzzle.side + "側的手臂拼畫。");
+    else status("讓臉、雙肩、手肘和手腕都入鏡。");
+  }
   if (!view) {
     relief(now);
     if (pose) {
@@ -441,7 +452,13 @@ function draw(now) {
       if (motion) for (let i = 1; i < trail.length; i++) {
         for (let j = 0; j < 2; j++) line(trail[i-1][j], trail[i][j], "rgba(232,189,105," + (i/21) + ")", 3);
       }
-      for (const [a, b] of bones) line(pose[a], pose[b], "#b7dba6", 2.5);
+      const ownSide = challenge.cooperative ? challenge.room.host ? 0 : 1 : null;
+      for (const [a, b] of bones) {
+        const armSide = b >= 3 ? (b - 3) % 2 : null;
+        const highlighted = ownSide !== null && ownSide === armSide;
+        const color = highlighted ? "#e4cb91" : ownSide !== null ? "#bac8b480" : "#b7dba6";
+        line(pose[a], pose[b], color, highlighted ? 5 : 2.5);
+      }
       ctx.fillStyle = "#ecf6de";
       for (const p of pose) {
         ctx.beginPath();
