@@ -401,7 +401,7 @@ function animalSilhouette(g, { id, colors }, flow) {
   }
 }
 
-function avatar(g,x,y,{ size=1,time=0,run=false,air=false,boost=false,smile=false,avatarImage=null,character=DEFAULT_CHARACTER }={}) {
+function avatar(g,x,y,{ size=1,time=0,run=false,air=false,boost=false,smile=false,avatarImage=null,photoAspect=1,character=DEFAULT_CHARACTER }={}) {
   const { id, colors } = character;
   const hop = run && !air ? Math.sin(time*(boost?25:17))*1.7 : 0;
   g.save();
@@ -442,12 +442,14 @@ function avatar(g,x,y,{ size=1,time=0,run=false,air=false,boost=false,smile=fals
     }
   }
   if (avatarImage) {
+    const width = 27 * Math.min(1, 1 / photoAspect);
+    const height = 27 * Math.min(1, photoAspect);
     g.save();
     g.beginPath();
-    g.arc(0,-27,13.4,0,Math.PI*2);
+    g.ellipse(0,-27,width/2,height/2,0,0,Math.PI*2);
     g.clip();
     g.imageSmoothingEnabled=true;
-    g.drawImage(avatarImage,-13.5,-40.5,27,27);
+    g.drawImage(avatarImage,-width/2,-27-height/2,width,height);
     g.restore();
   } else {
     const blink = !smile && mod(time,4.7)>4.54;
@@ -605,6 +607,11 @@ export class Scene {
     this.g = canvas.getContext('2d', { alpha: false });
     this.g.setTransform(2,0,0,2,0,0);
     this.photo = null;
+    this.photoAspect = 1;
+    new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width && height) this.photoAspect = (width / height) / (canvas.width / canvas.height);
+    }).observe(canvas);
   }
 
   draw(quest,time,landing,peers=[]) {
@@ -690,7 +697,8 @@ export class Scene {
     });
     if (quest.shields > 0 && !won) bubbleRing(g, player, quest.y / 2 - 23, 26, '#b3fff280');
     if(quest.invincible<=0||Math.floor(time*12)%2===0){
-      avatar(g,player,quest.y/2,{time,run:quest.state==='run'&&!mutedMotion.matches,air:!quest.grounded,boost,smile:quest.inputs.smile,avatarImage:this.photo,character:quest.character});
+      avatar(g,player,quest.y/2,{time,run:quest.state==='run'&&!mutedMotion.matches,air:!quest.grounded,boost,
+        smile:quest.inputs.smile,avatarImage:this.photo,photoAspect:this.photoAspect,character:quest.character});
     }
     if(quest.boss) bossArt(g,bossX,145,time,quest.boss);
     effects(g,quest,camera,player,bossX);

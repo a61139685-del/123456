@@ -11,6 +11,18 @@ export const CALIBRATION = [
   { key: 'smile', label: '微笑', text: '嘴巴放鬆後，像拍照一樣笑一下。' },
 ];
 
+export function drawPortrait(canvas, photo, adjustment = 0) {
+  const context = canvas.getContext('2d');
+  const scale = canvas.width / photo.size;
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  context.save();
+  context.translate(canvas.width / 2, canvas.height / 2);
+  context.scale(-scale, scale);
+  context.rotate(-photo.roll - adjustment * Math.PI / 180);
+  context.drawImage(photo.frame, -photo.x, -photo.y);
+  context.restore();
+}
+
 export class Expressions {
   constructor() {
     this.reset();
@@ -96,8 +108,8 @@ export class FaceCamera {
     this.token = 0;
     this.lastFrame = -1;
     this.lastScan = -Infinity;
+    this.lastDetection = -Infinity;
     this.lastSeen = -Infinity;
-    this.face = null;
     this.error = null;
   }
 
@@ -140,6 +152,7 @@ export class FaceCamera {
       this.detector = detector;
       this.lastFrame = -1;
       this.lastScan = -Infinity;
+      this.lastDetection = -Infinity;
       this.lastSeen = -Infinity;
       return true;
     } catch (error) {
@@ -170,10 +183,14 @@ export class FaceCamera {
     this.video.pause();
     this.video.srcObject = null;
     this.error = null;
-    this.face = null;
     this.lastSeen = -Infinity;
     this.expressions.reset();
     this.gesture.reset();
+  }
+
+  detect(source, now) {
+    this.lastDetection = Math.max(now, this.lastDetection + .01);
+    return this.detector.detectForVideo(source, this.lastDetection);
   }
 
   scan(now, calibrating) {
@@ -185,10 +202,9 @@ export class FaceCamera {
 
     let result;
     try {
-      result = this.detector.detectForVideo(this.video, now);
+      result = this.detect(this.video, now);
     } catch (error) {
       this.error = error;
-      this.face = null;
       this.lastSeen = -Infinity;
       this.expressions.loseFace();
       this.gesture.loseFace();
@@ -197,7 +213,6 @@ export class FaceCamera {
     const face = result.faceLandmarks[0];
     const categories = result.faceBlendshapes[0]?.categories;
     if (!face || !categories?.length) {
-      this.face = null;
       if (now - this.lastSeen > 220) {
         this.expressions.loseFace();
         this.gesture.loseFace();
@@ -205,7 +220,6 @@ export class FaceCamera {
       return true;
     }
 
-    this.face = face;
     this.lastSeen = now;
     const width = this.video.videoWidth;
     const height = this.video.videoHeight;
@@ -226,25 +240,38 @@ export class FaceCamera {
   }
 
   capture() {
-    if (!this.face || !this.isReady(performance.now())) return null;
+    if (!this.stream || !this.detector || this.error || this.video.readyState < 2) return null;
     const { videoWidth: width, videoHeight: height } = this.video;
-    const top = this.face[10], bottom = this.face[152], nose = this.face[1];
-    const [leftEye, rightEye] = [this.face[33], this.face[263]];
-    const eyeCenter = (leftEye.x + rightEye.x) / 2;
-    const roll = Math.atan2((rightEye.y - leftEye.y) * height, (rightEye.x - leftEye.x) * width);
-    const faceHeight = Math.hypot((bottom.y - top.y) * height, (bottom.x - top.x) * width);
-    const size = clamp(faceHeight * 1.43, 55, Math.min(width, height));
-    const centerX = (eyeCenter + nose.x) / 2 * width;
-    const centerY = (top.y + bottom.y) / 2 * height;
-    const portrait = document.createElement('canvas');
-    portrait.width = 144;
-    portrait.height = 144;
-    const context = portrait.getContext('2d');
-    const pixels = portrait.width / size;
-    context.translate(portrait.width / 2, portrait.height / 2);
-    context.scale(-pixels, pixels);
-    context.rotate(-roll);
-    context.drawImage(this.video, -centerX, -centerY);
-    return portrait;
+    const frame = document.createElement('canvas');
+    frame.width = width;
+    frame.height = height;
+    frame.getContext('2d').drawImage(this.video, 0, 0);
+    let landmarks;
+    try {
+      [landmarks] = this.detect(frame, performance.now()).faceLandmarks;
+    } catch {
+      return null;
+    }
+    if (!landmarks) return null;
+
+    const eyes = [[33, 133], [362, 263]].map(([outer, inner]) => ({
+      x: (landmarks[outer].x + landmarks[inner].x) * width / 2,
+      y: (landmarks[outer].y + landmarks[inner].y) * height / 2,
+    }));
+    const roll = Math.atan2(eyes[1].y - eyes[0].y, eyes[1].x - eyes[0].x);
+    const cos = Math.cos(roll);
+    const sin = Math.sin(roll);
+    const [left, right, top, chin] = [234, 454, 10, 152].map(index => {
+      const { x, y } = landmarks[index];
+      return { x: cos * x * width + sin * y * height, y: -sin * x * width + cos * y * height };
+    });
+    const horizontal = (left.x + right.x) / 2;
+    const vertical = (top.y + chin.y) / 2;
+    const x = cos * horizontal - sin * vertical;
+    const y = sin * horizontal + cos * vertical;
+    const faceSpan = Math.max(Math.abs(right.x - left.x), Math.abs(chin.y - top.y));
+    const space = 2 * Math.min(x, y, width - x, height - y);
+    if (space < faceSpan * 1.1) return null;
+    return { frame, x, y, roll, size: Math.min(Math.max(55, faceSpan * 1.43), space) };
   }
 }

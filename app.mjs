@@ -1,8 +1,8 @@
 import { ACTIONS, SPIRITS, STAGES } from './levels.mjs?v=8';
 import { COMBO_SECONDS, Quest, ULTIMATE_ENERGY } from './game.mjs?v=10';
-import { Scene, drawCharacterIcon } from './scene.mjs?v=10';
+import { Scene, drawCharacterIcon } from './scene.mjs?v=11';
 import { CHARACTERS, getCharacter } from './characters.mjs?v=7';
-import { CALIBRATION, FaceCamera } from './camera.mjs?v=10';
+import { CALIBRATION, FaceCamera, drawPortrait } from './camera.mjs?v=11';
 import { Sound } from './audio.mjs?v=10';
 import { OnlineRoom, randomCode } from './multiplayer.mjs?v=7';
 import { Leaderboard, RANK_ID, RANK_NAME } from './leaderboard.mjs?v=10';
@@ -68,6 +68,8 @@ let method = 'keyboard';
 let introIndex = 0;
 let cameraError = '';
 let photoNote = '';
+let portraitDraft = null;
+let portraitRotation = 0;
 let scoreTab = demo ? 'demo' : 'standard';
 let scoreScope = leaderboard.endpoint ? 'public' : 'local';
 let scoreRequest = 0;
@@ -244,9 +246,20 @@ function updateOverlay(force = false) {
         (gestureAction[state] ?? '') + skip,
         recording ? '<progress id="gesture-meter" aria-label="表情記錄進度" max="1" value="0"></progress>' : '');
     } else if (front === 'portrait') {
-      overlay.innerHTML = card('校準完成', `把你的臉借給${character.name}`, '拍一張圓形頭像帶進遊戲。照片只留在這一次遊戲。<span id="photo-note"></span>',
-        button('拍照並開始', 'capture') + button('使用動物原本的臉', 'play', 'secondary'));
+      overlay.innerHTML = card('校準完成', `把你的臉借給${character.name}`, '拍照後可以先確認圓形頭像。照片只留在這一次遊戲。<span id="photo-note"></span>',
+        button('拍照', 'capture') + button('使用動物原本的臉', 'play', 'secondary'));
       byId('photo-note').textContent = photoNote;
+    } else if (front === 'photo-review') {
+      overlay.innerHTML = card('頭像預覽', '確認圓形頭像', '雙眼若還有一點斜，可以微調角度。',
+        button('使用這張開始', 'accept-photo') + button('重拍', 'retake-photo', 'secondary'),
+        `<div class="portrait-review">
+          <canvas id="photo-preview" width="144" height="144" role="img" aria-label="裁正後的圓形頭像"></canvas>
+          <div class="portrait-controls">
+            <button type="button" data-action="rotate-photo-left">↶ 向左微調</button>
+            <button type="button" data-action="rotate-photo-right">↷ 向右微調</button>
+          </div>
+        </div>`);
+      drawPortrait(byId('photo-preview'), portraitDraft, portraitRotation);
     } else if (quest.state === 'countdown') {
       overlay.innerHTML = '<div id="ready-count" class="ready-count" aria-label="起跑倒數">3</div>';
     } else if (quest.state === 'between') {
@@ -288,6 +301,7 @@ function updateOverlay(force = false) {
 function home() {
   camera.stop();
   scene.photo = null;
+  portraitDraft = null;
   front = 'home';
   method = 'keyboard';
   quest.init(demo, method, character.id);
@@ -309,6 +323,7 @@ function selectInput(selection) {
 }
 
 function startGame() {
+  portraitDraft = null;
   front = null;
   clearInput();
   quest.start();
@@ -390,16 +405,32 @@ function playAction(action) {
       updateOverlay();
       break;
     case 'capture': {
-      const photo = camera.capture();
-      if (photo) {
-        scene.photo = photo;
-        startGame();
+      portraitDraft = camera.capture();
+      if (portraitDraft) {
+        portraitRotation = 0;
+        photoNote = '';
+        front = 'photo-review';
+        updateOverlay();
       } else {
-        photoNote = ' 請先把臉移回鏡頭中央。';
+        photoNote = ' 請把整張臉移到框線中央，再拍一次。';
         updateOverlay(true);
       }
       break;
     }
+    case 'rotate-photo-left':
+    case 'rotate-photo-right':
+      portraitRotation += action === 'rotate-photo-left' ? -2 : 2;
+      drawPortrait(byId('photo-preview'), portraitDraft, portraitRotation);
+      break;
+    case 'retake-photo':
+      portraitDraft = null;
+      front = 'portrait';
+      updateOverlay();
+      break;
+    case 'accept-photo':
+      scene.photo = byId('photo-preview');
+      startGame();
+      break;
     case 'play': startGame(); break;
     case 'next': clearInput(); quest.nextLevel(); break;
     case 'resume': tryResume(); break;

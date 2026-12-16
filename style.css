@@ -173,8 +173,12 @@ footer a:hover{color:var(--mint)}
 .overlay-card .dialog-actions{justify-content:center;margin-top:15px}
 .overlay-card .text-button{margin-top:6px}
 .screen:has(.camera-setup){min-height:392px}
+.screen:has(.portrait-review){min-height:340px}
 .setup-preview{margin-top:9px}
 .overlay-card .setup-preview p{color:#b9fadf;font-size:12px;margin-top:5px}
+.portrait-review canvas{display:block;width:128px;height:128px;margin:10px auto 7px;border:2px solid #b0f4da;border-radius:50%;background:#211b35}
+.portrait-controls{display:flex;justify-content:center;gap:7px}
+.portrait-controls button{min-height:34px;padding:3px 9px;border:1px solid #746694;border-radius:6px;background:#342a50;font-size:12px}
 #gesture-meter{width:min(100%,208px);height:8px;margin-top:9px;accent-color:var(--mint)}
 .steps{display:flex;flex-wrap:wrap;justify-content:center;gap:5px;margin:11px 0}
 .step{padding:3px 7px;background:#342a50;border:1px solid #53436b;border-radius:5px;font-size:10px}
