@@ -14,6 +14,9 @@ const hint = byId('game-hint');
 const runWidgets = byId('run-widgets');
 const rescueCue = byId('rescue-cue');
 const comboHUD = byId('combo-hud');
+const cameraView = byId('camera-view');
+const cameraPanel = cameraView.parentElement;
+const cameraPanelNext = cameraView.nextElementSibling;
 const camera = new FaceCamera(byId('camera-video'));
 const scene = new Scene(byId('game'));
 const sound = new Sound();
@@ -30,6 +33,11 @@ const demoFromURL = new URLSearchParams(location.search).get('demo') === '1';
 const SCORE_KEY = 'face-quest-scores-v1';
 const SHORT_ROUTE_SCORE_KEY = 'face-quest-short-route-scores-v1';
 const CHARACTER_KEY = 'face-quest-character-v1';
+const STORY = [
+  { title: '表情消失的那天', text: '在表情王國，居民都用表情說話。' },
+  { title: '撲克臉大魔王', text: '魔王用撲克牌封住了王國的表情，街上從此一片安靜。' },
+  { title: '最後的表情精靈' },
+];
 const compareScores = (a, b) => a.seconds - b.seconds || b.gems - a.gems;
 const STAGE_MUSIC = ['meadow', 'forest', 'castle'];
 const timeText = time => {
@@ -49,8 +57,7 @@ const PLAYER_STATUS = {
 let demo = demoFromURL;
 let front = 'home';
 let method = 'keyboard';
-let introStarted = 0;
-let introIndex = -1;
+let introIndex = 0;
 let cameraError = '';
 let photoNote = '';
 let scoreTab = demo ? 'demo' : 'standard';
@@ -173,13 +180,14 @@ function card(tag, title, body, actions = '', extra = '') {
 }
 
 function updateOverlay(force = false) {
-  const key = front ? `${front}/${front === 'calibration' ? camera.expressions.step : ''}`
+  const key = front ? `${front}/${front === 'intro' ? introIndex : front === 'calibration' ? camera.expressions.step : ''}`
     : `${quest.state}/${quest.state === 'between' ? quest.index : ''}`;
   if (!force && key === overlayKey) return;
   const focusInOverlay = overlay.contains(document.activeElement);
   overlayKey = key;
   characterPicker.hidden = front !== 'home';
   overlay.className = 'screen-overlay';
+  if (overlay.contains(cameraView)) cameraPanel.insertBefore(cameraView, cameraPanelNext);
   overlay.replaceChildren();
 
   if (front === 'home') {
@@ -191,8 +199,13 @@ function updateOverlay(force = false) {
   } else if (front || !['run', 'boss'].includes(quest.state)) {
     overlay.classList.add('center');
     if (front === 'intro') {
-      overlay.innerHTML = card('故事序章', '表情消失的那天', '在表情王國，居民都用表情說話。',
-        button('略過故事', 'skip-intro', 'secondary'));
+      const chapter = STORY[introIndex];
+      const finalPage = introIndex === STORY.length - 1;
+      const nextLabel = finalPage ? (method === 'camera' ? '開始校準' : '開始遊戲') : '下一步';
+      const skip = finalPage ? '' : button('略過故事', 'skip-intro', 'secondary');
+      overlay.innerHTML = card(`故事序章 · ${introIndex + 1} / ${STORY.length}`, chapter.title,
+        chapter.text ?? `${character.name}還能做表情。和牠一起找回大家的笑容。`,
+        button(nextLabel, 'next-intro') + skip);
     } else if (front === 'loading') {
       overlay.innerHTML = card('鏡頭設定', '正在啟動鏡頭', '請在瀏覽器允許使用鏡頭。遊戲只在你的裝置上分析畫面。',
         button('改用鍵盤', 'fallback', 'secondary'));
@@ -235,7 +248,16 @@ function updateOverlay(force = false) {
         `<div class="result-stats"><span>時間 ${timeText(quest.elapsed)}</span><span>星光 ${quest.gems}</span><span>續關 ${quest.retries}</span><span>精靈 ${quest.savedSpirits.size} / ${SPIRITS.length}</span><span>寶箱 ${quest.skyChests.size} / ${STAGES.length}</span><span>最高 ${quest.bestCombo} 連擊</span></div>`);
     }
   }
-  if (focusInOverlay || ['between', 'paused', 'failed', 'victory'].includes(quest.state)) {
+  if (front === 'calibration' || front === 'portrait') {
+    overlay.classList.add('camera-setup');
+    const preview = document.createElement('div');
+    preview.className = 'setup-preview';
+    const instruction = document.createElement('p');
+    instruction.textContent = '把整張臉放在框線中央';
+    preview.append(cameraView, instruction);
+    overlay.querySelector('.overlay-card > p').after(preview);
+  }
+  if (focusInOverlay || front === 'intro' || ['between', 'paused', 'failed', 'victory'].includes(quest.state)) {
     overlay.querySelector('button')?.focus({ preventScroll: true });
   }
 }
@@ -259,7 +281,6 @@ function selectInput(selection) {
   front = 'intro';
   quest.init(demo, selection === 'keyboard' && coarsePointer.matches ? 'touch' : selection, character.id);
   quest.state = 'home';
-  introStarted = performance.now();
   introIndex = 0;
   updateOverlay();
 }
@@ -317,6 +338,13 @@ function playAction(action) {
     case 'camera': selectInput('camera'); break;
     case 'keyboard': selectInput('keyboard'); break;
     case 'demo': demo = !demo; updateOverlay(true); break;
+    case 'next-intro':
+      if (introIndex === STORY.length - 1) finishIntro();
+      else {
+        introIndex++;
+        updateOverlay();
+      }
+      break;
     case 'skip-intro': finishIntro(); break;
     case 'fallback':
     case 'switch-input': switchInput(); break;
@@ -564,41 +592,24 @@ function getInput(now) {
   return result;
 }
 
-function updateFront(now) {
-  if (front === 'intro') {
-    const elapsed = now - introStarted;
-    if (elapsed > 8650) {
-      finishIntro();
-    } else {
-      const current = elapsed > 5710 ? 2 : elapsed > 2800 ? 1 : 0;
-      if (current !== introIndex) {
-        introIndex = current;
-        const title = ['表情消失的那天', '撲克臉大魔王', '最後的表情精靈'][current];
-        const text = ['在表情王國，居民都用表情說話。', '魔王用撲克牌封住了王國的表情，街上從此一片安靜。', `${character.name}還能做表情。和牠一起找回大家的笑容。`][current];
-        overlay.querySelector('h2').textContent = title;
-        overlay.querySelector('p').textContent = text;
-      }
-    }
-  }
-  if (front === 'calibration') {
-    if (camera.error) {
-      camera.stop();
-      cameraError = '鏡頭辨識暫時中斷。可重新校準，或切換鍵盤。';
-      front = 'camera-error';
+function updateCalibration() {
+  if (camera.error) {
+    camera.stop();
+    cameraError = '鏡頭辨識暫時中斷。可重新校準，或切換鍵盤。';
+    front = 'camera-error';
+    updateOverlay();
+  } else if (camera.expressions.step >= CALIBRATION.length) {
+    front = 'portrait';
+    updateOverlay();
+    sound.play('clear');
+  } else {
+    const key = `calibration/${camera.expressions.step}`;
+    if (overlayKey !== key) {
       updateOverlay();
-    } else if (camera.expressions.step >= CALIBRATION.length) {
-      front = 'portrait';
-      updateOverlay();
-      sound.play('clear');
-    } else {
-      const key = `calibration/${camera.expressions.step}`;
-      if (overlayKey !== key) {
-        updateOverlay();
-        sound.play('gem');
-      }
-      const fill = byId('cal-fill');
-      if (fill) fill.style.width = `${Math.min(100, camera.expressions.meter / .52 * 100)}%`;
+      sound.play('gem');
     }
+    const fill = byId('cal-fill');
+    if (fill) fill.style.width = `${Math.min(100, camera.expressions.meter / .52 * 100)}%`;
   }
 }
 
@@ -663,7 +674,7 @@ function updateHUD(now, inputs) {
   if (status.lastElementChild.textContent !== cameraText) status.lastElementChild.textContent = cameraText;
   status.classList.toggle('ready', ready);
   status.classList.toggle('warn', Boolean(camera.error || (camera.stream && !ready)));
-  byId('camera-view').classList.toggle('live', Boolean(camera.stream));
+  cameraView.classList.toggle('live', Boolean(camera.stream));
 
   const mode = method === 'camera' ? '鏡頭' : touches.size ? '觸控' : '鍵盤';
   if (byId('input-mode').textContent !== mode) byId('input-mode').textContent = mode;
@@ -871,8 +882,7 @@ function frame(now) {
   const dt = Math.min(.06, frameTime / 1000);
   previousTime = now;
   camera.scan(now, front === 'calibration');
-  if (front === 'intro' && dialog.open) introStarted += frameTime;
-  if (front) updateFront(now);
+  if (front === 'calibration') updateCalibration();
   const input = getInput(now);
   if (!front) {
     if (method === 'camera' && !camera.isReady(now, 1150)) quest.pause('camera');
