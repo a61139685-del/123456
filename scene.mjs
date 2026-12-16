@@ -1,4 +1,4 @@
-import { PLAYER_X } from './game.mjs?v=10';
+import { BOSS_ULTIMATE, PLAYER_X } from './game.mjs?v=13';
 import { SPIRITS } from './levels.mjs?v=8';
 import { getCharacter } from './characters.mjs?v=7';
 
@@ -561,6 +561,23 @@ function bossArt(g,x,y,time,boss) {
   g.restore();
 }
 
+function drawBossStarBurst(g, burst, bossX, playerX, playerY, time) {
+  const { stars, firstArrival, interval } = BOSS_ULTIMATE;
+  const release = Math.min(1, burst.elapsed / .45);
+  const spread = mutedMotion.matches ? 1 : 1 - (1 - release) ** 3;
+  for (let index = burst.collected; index < stars; index++) {
+    const angle = index * 2.399963;
+    const radius = 26 + (index * 13) % 91;
+    const x = bossX + Math.cos(angle) * radius * spread;
+    const y = 145 + Math.sin(angle) * radius * .65 * spread;
+    const arrival = firstArrival + index * interval;
+    const approach = mutedMotion.matches ? 0 : Math.max(0, 1 - (arrival - burst.elapsed) / .67) ** 2;
+    const coinX = x + (playerX - x) * approach;
+    const coinY = y + (playerY - y) * approach - 24 * Math.sin(Math.PI * approach);
+    gem(g, coinX, coinY, time + index * .12);
+  }
+}
+
 function effects(g,quest,camera,player,bossX) {
   for (const effect of quest.fx) {
     const fraction=effect.age/effect.time;
@@ -700,8 +717,10 @@ export class Scene {
       avatar(g,player,quest.y/2,{time,run:quest.state==='run'&&!mutedMotion.matches,air:!quest.grounded,boost,
         smile:quest.inputs.smile,avatarImage:this.photo,photoAspect:this.photoAspect,character:quest.character});
     }
-    if(quest.boss) bossArt(g,bossX,145,time,quest.boss);
+    const burst = quest.boss?.starBurst;
+    if (quest.boss && (!burst || burst.elapsed < .16)) bossArt(g,bossX,145,time,quest.boss);
     effects(g,quest,camera,player,bossX);
+    if (burst) drawBossStarBurst(g, burst, bossX, player, quest.y / 2 - 24, time);
     g.restore();
   }
 }

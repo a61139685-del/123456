@@ -5,6 +5,7 @@ export const PLAYER_X = 257;
 export const MAX_HEARTS = 4;
 export const COMBO_SECONDS = 1.85;
 export const ULTIMATE_ENERGY = 28;
+export const BOSS_ULTIMATE = Object.freeze({ stars: 60, firstArrival: .95, interval: .025 });
 const GRAVITY = 1350;
 const CRUMBLE_SECONDS = .67;
 const ULTIMATE_STARS = 24;
@@ -141,13 +142,22 @@ export class Quest {
   }
 
   get canCastUltimate() {
-    return this.state === 'run' && this.ultimateStage === null && this.ultimateEnergy >= ULTIMATE_ENERGY;
+    const fightingBoss = this.state === 'boss' && this.boss && this.boss.phase !== 'victory';
+    return (this.state === 'run' || fightingBoss) && this.ultimateStage === null && this.ultimateEnergy >= ULTIMATE_ENERGY;
   }
 
   castUltimate() {
     if (!this.canCastUltimate) return;
     this.ultimateStage = this.index;
     this.ultimateEnergy = 0;
+    if (this.state === 'boss') {
+      this.boss.starBurst = { elapsed: 0, collected: 0 };
+      this.drape('beam', this.x + 27, this.y - 128, .57);
+      this.drape('ultimate', this.x + 360, this.y - 128, 1.15);
+      this.finishBoss();
+      this.event('ultimate');
+      return;
+    }
     const groundY = this.stage.platforms[0].y;
     const { platforms, upper, vines, flags, floors, gems, exit } = this.stage;
     for (const [index, floor] of platforms.entries()) {
@@ -310,11 +320,11 @@ export class Quest {
     this.lastInput = { ...input };
     this.inputs = { ...input };
 
+    if (ultimatePressed) this.castUltimate();
     if (this.state === 'boss') {
       this.bossTick(dt, input);
       return;
     }
-    if (ultimatePressed) this.castUltimate();
     this.runTick(dt, input, jumpPressed, smilePressed, comboPressed);
   }
 
@@ -463,6 +473,17 @@ export class Quest {
     const boss = this.boss;
     if (boss.phase === 'victory') {
       boss.remaining -= dt;
+      const burst = boss.starBurst;
+      if (burst) {
+        burst.elapsed += dt;
+        const { stars, firstArrival, interval } = BOSS_ULTIMATE;
+        const next = clamp(1 + Math.floor((burst.elapsed - firstArrival) / interval), 0, stars);
+        if (next > burst.collected) {
+          this.awardStars(next - burst.collected);
+          if (Math.floor(next / 12) > Math.floor(burst.collected / 12)) this.event('gem', Math.floor(next / 12));
+          burst.collected = next;
+        }
+      }
       if (boss.remaining <= 0) {
         this.state = 'victory';
         this.event('victory');
@@ -530,13 +551,18 @@ export class Quest {
     boss.round++;
     this.drape('beam', this.x + 27, this.y - 45, .65);
     if (boss.round === this.bossRounds.length) {
-      boss.phase = 'victory';
-      boss.remaining = 2.7;
-      this.drape('final', this.x + 360, this.y - 145, 2.7);
+      this.finishBoss();
     } else {
       boss.phase = 'point';
       boss.remaining = .82;
     }
     this.event('clear');
+  }
+
+  finishBoss() {
+    this.boss.round = this.bossRounds.length;
+    this.boss.phase = 'victory';
+    this.boss.remaining = 2.7;
+    this.drape('final', this.x + 360, this.y - 145, this.boss.remaining);
   }
 }

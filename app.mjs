@@ -1,6 +1,6 @@
 import { ACTIONS, SPIRITS, STAGES } from './levels.mjs?v=8';
-import { COMBO_SECONDS, Quest, ULTIMATE_ENERGY } from './game.mjs?v=10';
-import { Scene, drawCharacterIcon } from './scene.mjs?v=11';
+import { BOSS_ULTIMATE, COMBO_SECONDS, Quest, ULTIMATE_ENERGY } from './game.mjs?v=13';
+import { Scene, drawCharacterIcon } from './scene.mjs?v=13';
 import { CHARACTERS, getCharacter } from './characters.mjs?v=7';
 import { CALIBRATION, FaceCamera, drawPortrait } from './camera.mjs?v=12';
 import { Sound } from './audio.mjs?v=10';
@@ -278,7 +278,8 @@ function updateOverlay(force = false) {
         button('回到首頁', 'home', 'secondary'));
     } else if (quest.state === 'victory') {
       const fullRescue = quest.savedSpirits.size === SPIRITS.length;
-      const ending = fullRescue ? '三隻精靈用自己的表情，教魔王重新笑了起來。' : '原來魔王只是忘了怎麼笑。你把表情還給了大家。';
+      const ending = quest.boss?.starBurst ? `星光大招擊破魔王，收下了 ${BOSS_ULTIMATE.stars} 顆星光幣！`
+        : fullRescue ? '三隻精靈用自己的表情，教魔王重新笑了起來。' : '原來魔王只是忘了怎麼笑。你把表情還給了大家。';
       overlay.innerHTML = card(fullRescue ? '全員救出' : '冒險完成', '王國又笑了！', ending,
         button('再玩一次', 'home') + button('查看排行', 'scores', 'secondary'),
         `<div class="result-stats"><span>時間 ${timeText(quest.elapsed)}</span><span>星光 ${quest.gems}</span><span>續關 ${quest.retries}</span><span>精靈 ${quest.savedSpirits.size} / ${SPIRITS.length}</span><span>寶箱 ${quest.skyChests.size} / ${STAGES.length}</span><span>最高 ${quest.bestCombo} 連擊</span></div>`);
@@ -463,7 +464,7 @@ function showDialog(kind) {
       <ul><li>歪頭或按住 <kbd>Shift</kbd> 加速，頭回正就恢復一般速度。</li>
       <li>張嘴或按 <kbd>Space</kbd> 跳躍。落地後先閉嘴，再做下一次跳躍。</li>
       <li>微笑或按 <kbd>X</kbd> 發射星光清除紫色藤蔓。</li>
-      <li>累積 28 點星光可放一次大招。魔王戰前，做出設定的表情、按 <kbd>Z</kbd> 或按大招按鈕。當關跑道會淨空，並出現一串可收集的星光。</li>
+      <li>累積 28 點星光可放一次大招。做出設定的表情、按 <kbd>Z</kbd> 或按大招按鈕就能施放。在跑道會清除障礙，在魔王戰會直接擊破魔王並收集 ${BOSS_ULTIMATE.stars} 顆星光幣。</li>
       <li>Boss 前補滿生命。依亮起的提示做表情，最後維持微笑或按住 <kbd>X</kbd> 三秒。</li></ul>
       <p>路上每關有一隻泡泡精靈。跳起救芽芽，發射星光救火花，加速穿過泡泡救歪歪。每救一隻，就有一個泡泡護盾替你擋一次傷害。</p>
       <p>趁連擊條用完前接著撿星光。5 連擊起，每顆值 2 點。10 連擊起，每顆值 3 點。</p>
@@ -736,7 +737,7 @@ ultimateMeter.max = ULTIMATE_ENERGY;
 ultimateButton.addEventListener('click', () => quest.castUltimate());
 
 function updateUltimate() {
-  const active = !front && ['run', 'countdown', 'paused', 'between'].includes(quest.state) && !quest.boss;
+  const active = !front && ['run', 'countdown', 'paused', 'between', 'boss'].includes(quest.state);
   const used = quest.ultimateStage !== null;
   const energy = quest.ultimateEnergy;
   const ready = quest.canCastUltimate;
@@ -878,9 +879,16 @@ function updateBoss() {
   if (!visible) return;
   const rounds = quest.bossRounds;
   const round = rounds[boss.round];
+  const loot = byId('boss-loot');
+  loot.hidden = !boss.starBurst;
+  if (boss.starBurst) {
+    const count = `✦ 星光幣 +${boss.starBurst.collected} / ${BOSS_ULTIMATE.stars}`;
+    if (loot.textContent !== count) loot.textContent = count;
+  }
   const label = {
     intro: '撲克臉大魔王登場！', point: '星光命中！',
-    miss: boss.blocked ? '泡泡護盾擋住了撲克牌！' : '被撲克牌擊中了！', victory: '魔王露出了笑容！',
+    miss: boss.blocked ? '泡泡護盾擋住了撲克牌！' : '被撲克牌擊中了！',
+    victory: boss.starBurst ? '星光大招擊破魔王！' : '魔王露出了笑容！',
   };
   const prompting = boss.phase === 'prompt';
   const controls = method === 'camera' ? 'camera' : coarsePointer.matches ? 'touch' : 'keyboard';
@@ -1028,8 +1036,9 @@ function frame(now) {
   if (front === 'calibration' || front === 'gesture') updateCameraSetup();
   const input = getInput(now);
   if (!front) {
-    if (method === 'camera' && !camera.isReady(now, 1150)) quest.pause('camera');
-    if (method !== 'camera' || camera.isReady(now, 250)) quest.tick(dt, input);
+    const finishing = quest.state === 'boss' && quest.boss.phase === 'victory';
+    if (!finishing && method === 'camera' && !camera.isReady(now, 1150)) quest.pause('camera');
+    if (finishing || method !== 'camera' || camera.isReady(now, 250)) quest.tick(dt, input);
   }
   updateHUD(now, input);
   updateUltimate();

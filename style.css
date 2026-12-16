@@ -216,6 +216,7 @@ footer a:hover{color:var(--mint)}
 .boss-cue{display:flex;align-items:center;justify-content:center;gap:8px;min-height:23px}
 .boss-prompt{color:#fff3fa;font-size:clamp(13px,1.9vw,17px);font-weight:900}
 .boss-time{flex:none;color:#ffddaa;font-size:12px;font-variant-numeric:tabular-nums}
+.boss-loot{color:#ffdfa0;font-size:13px;font-weight:800;font-variant-numeric:tabular-nums}
 .boss-bar{margin-top:5px}
 .boss-bar i{background:#ffc18d}
 dialog{color:var(--ink);width:min(calc(100% - 24px),490px);max-height:calc(100% - 32px);border:1px solid #635780;background:#211d36;border-radius:14px;padding:22px;box-shadow:0 24px 85px #070511a6}
