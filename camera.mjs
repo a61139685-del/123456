@@ -1,4 +1,4 @@
-import { UltimateGesture } from './gesture.mjs?v=10';
+import { UltimateGesture } from './gesture.mjs?v=14';
 
 const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, value));
 const fresh = () => ({ tilt: false, jump: false, smile: false });
@@ -197,14 +197,17 @@ export class FaceCamera {
     return this.detector.detectForVideo(source, this.lastDetection);
   }
 
-  scan(now, calibrating, framing = false) {
+  scan(now, calibrating, framing = false, canTriggerUltimate = false) {
+    if (!canTriggerUltimate) this.gesture.disarm();
     if (!framing && this.photoFrame) {
       this.photoFrame = null;
       this.photoLandmarks = null;
     }
     if (!this.stream || !this.detector || this.error || this.video.readyState < 2) return false;
     if (now - this.lastScan < 57 || this.lastFrame === this.video.currentTime) return false;
-    const dt = Math.min(.12, (now - this.lastScan) / 1000);
+    const scanGap = now - this.lastScan;
+    if (scanGap > 220) this.gesture.loseFace();
+    const dt = Math.min(.12, scanGap / 1000);
     this.lastScan = now;
     this.lastFrame = this.video.currentTime;
 
@@ -233,10 +236,8 @@ export class FaceCamera {
     const face = result.faceLandmarks[0];
     const categories = result.faceBlendshapes[0]?.categories;
     if (!face || !categories?.length) {
-      if (now - this.lastSeen > 220) {
-        this.expressions.loseFace();
-        this.gesture.loseFace();
-      }
+      this.gesture.loseFace();
+      if (now - this.lastSeen > 220) this.expressions.loseFace();
       return true;
     }
 
@@ -248,7 +249,7 @@ export class FaceCamera {
     const angle = Math.atan2((eyes[1].y - eyes[0].y) * height, (eyes[1].x - eyes[0].x) * width) * 180 / Math.PI;
     const scores = {};
     for (const { categoryName, score } of categories) scores[categoryName] = score;
-    this.gesture.observe(scores, dt);
+    this.gesture.observe(scores, dt, canTriggerUltimate);
     const jump = scores.jawOpen ?? 0;
     const smile = ((scores.mouthSmileLeft ?? 0) + (scores.mouthSmileRight ?? 0)) / 2;
     const values = this.expressions.observe({ angle, jump, smile });

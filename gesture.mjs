@@ -6,7 +6,17 @@ const FEATURES = [
 ];
 const SETTLE = .4;
 const SAMPLE = .65;
-const HOLD = .55;
+const RELEASE = .18;
+const HOLD = .7;
+const BLINK_HOLD = .85;
+const REGULAR_CONTROLS = new Set(['jawOpen', 'mouthSmileLeft', 'mouthSmileRight']);
+const controlIndices = FEATURES.flatMap((feature, index) => REGULAR_CONTROLS.has(feature) ? [index] : []);
+
+function median(values) {
+  values.sort((a, b) => a - b);
+  const middle = Math.floor(values.length / 2);
+  return values.length % 2 ? values[middle] : (values[middle - 1] + values[middle]) / 2;
+}
 
 export class UltimateGesture {
   constructor() {
@@ -17,8 +27,7 @@ export class UltimateGesture {
     this.state = 'neutral';
     this.neutral = null;
     this.profile = null;
-    this.held = 0;
-    this.active = false;
+    this.disarm();
     this.cancelSample();
   }
 
@@ -33,52 +42,78 @@ export class UltimateGesture {
 
   record() {
     if (this.state === 'neutral') this.state = 'recording-neutral';
-    else if (this.state === 'pose' || this.state === 'different') this.state = 'recording-pose';
+    else if (['pose', 'different', 'conflict'].includes(this.state)) this.state = 'recording-pose';
     this.cancelSample();
+  }
+
+  disarm() {
+    this.armed = false;
+    this.active = false;
+    this.held = 0;
+    this.relaxed = 0;
   }
 
   loseFace() {
-    this.active = false;
-    this.held = 0;
+    this.disarm();
     this.cancelSample();
   }
 
-  observe(scores, dt) {
+  observe(scores, dt, canTrigger) {
     if (!this.state.startsWith('recording-') && !this.profile) return;
     const sample = FEATURES.map(feature => scores[feature] ?? 0);
     if (this.state.startsWith('recording-')) {
       this.elapsed += dt;
       if (this.elapsed >= SETTLE) this.samples.push(sample);
       if (this.elapsed >= SETTLE + SAMPLE) this.finishSample();
-    } else {
-      const match = this.profile.every(({ index, target, tolerance, change }) => {
-        const current = sample[index];
-        return Math.abs(target - current) <= tolerance &&
-          (current - this.neutral[index]) / change >= (this.active ? .42 : .62);
-      });
-      this.held = match ? this.held + dt : 0;
-      this.active = this.held >= HOLD;
+      return;
+    }
+    if (!canTrigger) {
+      this.disarm();
+      return;
+    }
+    this.active = false;
+    const { cues, controlLimits, hold } = this.profile;
+    if (!this.armed) {
+      const released = cues.every(({ index, start, change }) => sample[index] <= start + change * .42);
+      this.relaxed = released ? this.relaxed + dt : 0;
+      this.armed = this.relaxed >= RELEASE;
+      return;
+    }
+    const match = cues.every(({ index, threshold }) => sample[index] >= threshold) &&
+      controlLimits.every(({ index, max }) => sample[index] <= max);
+    this.held = match ? this.held + dt : 0;
+    if (this.held >= hold) {
+      this.disarm();
+      this.active = true;
     }
   }
 
   finishSample() {
-    const average = FEATURES.map((_, index) =>
-      this.samples.reduce((sum, sample) => sum + sample[index], 0) / this.samples.length);
+    const typical = FEATURES.map((_, index) => median(this.samples.map(sample => sample[index])));
+    const spread = FEATURES.map((_, index) => median(this.samples.map(sample => Math.abs(sample[index] - typical[index]))));
     this.cancelSample();
     if (this.state === 'recording-neutral') {
-      this.neutral = average;
+      this.neutral = typical;
       this.state = 'pose';
       return;
     }
-    const candidates = average.map((target, index) => ({ target, index, change: target - this.neutral[index] }))
-      .sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
-    const strongest = Math.abs(candidates[0].change);
-    if (strongest < .17) {
-      this.state = 'different';
+    const strongestControl = Math.max(...controlIndices.map(index => typical[index] - this.neutral[index]));
+    const candidates = typical.map((target, index) => ({ start: this.neutral[index], index, change: target - this.neutral[index] }))
+      .filter(({ index, change }) => !REGULAR_CONTROLS.has(FEATURES[index]) && change >= Math.max(.18, spread[index] * 3))
+      .sort((a, b) => b.change - a.change);
+    const strongest = candidates[0]?.change ?? 0;
+    if (strongest < .18 || (strongestControl >= .24 && strongest < .26)) {
+      this.state = strongestControl >= .18 ? 'conflict' : 'different';
       return;
     }
-    this.profile = candidates.filter(({ change }) => Math.abs(change) >= Math.max(.13, strongest * .45))
-      .slice(0, 3).map(feature => ({ ...feature, tolerance: Math.max(.16, Math.abs(feature.change) * .5) }));
+
+    const cues = candidates.filter(({ change }) => change >= strongest * .6).slice(0, 3)
+      .map(cue => ({ ...cue, threshold: cue.start + Math.max(cue.change * .68, cue.change - .19) }));
+    const controlLimits = controlIndices.map(index => ({
+      index, max: Math.max(typical[index] + .18, this.neutral[index] + .24),
+    }));
+    const usesBlink = cues.some(({ index }) => FEATURES[index].startsWith('eyeBlink'));
+    this.profile = { cues, controlLimits, hold: usesBlink ? BLINK_HOLD : HOLD };
     this.state = 'ready';
   }
 }

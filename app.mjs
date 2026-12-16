@@ -2,7 +2,7 @@ import { ACTIONS, SPIRITS, STAGES } from './levels.mjs?v=8';
 import { BOSS_ULTIMATE, COMBO_SECONDS, Quest, ULTIMATE_ENERGY } from './game.mjs?v=13';
 import { Scene, drawCharacterIcon } from './scene.mjs?v=13';
 import { CHARACTERS, getCharacter } from './characters.mjs?v=7';
-import { CALIBRATION, FaceCamera, drawPortrait } from './camera.mjs?v=12';
+import { CALIBRATION, FaceCamera, drawPortrait } from './camera.mjs?v=14';
 import { Sound } from './audio.mjs?v=10';
 import { OnlineRoom, randomCode } from './multiplayer.mjs?v=7';
 import { Leaderboard, RANK_ID, RANK_NAME } from './leaderboard.mjs?v=10';
@@ -44,7 +44,8 @@ const GESTURE_GUIDANCE = {
   pose: '選一個容易重複的表情，例如噘嘴或抬眉，對著框線做並保持一下。',
   'recording-pose': '保持你的大招表情，直到讀取完成。',
   different: '這個表情和正常臉太像。換個動作，或把表情做得明顯一點。',
-  ready: '已記住你的表情。能量滿時，保持這個表情約半秒就能放大招。',
+  conflict: '這個表情太像平常的張嘴或微笑。試試看噘嘴、抬眉，或加上另一個明顯的動作。',
+  ready: '已記住你的表情。能量滿時，先放鬆一下，再做這個表情並保持約一秒。',
 };
 const compareScores = (a, b) => a.seconds - b.seconds || b.gems - a.gems;
 const STAGE_MUSIC = ['meadow', 'forest', 'castle'];
@@ -238,6 +239,7 @@ function updateOverlay(force = false) {
         neutral: button('記錄正常臉', 'record-gesture'),
         pose: button('記錄大招表情', 'record-gesture'),
         different: button('再錄一次', 'record-gesture'),
+        conflict: button('再錄一次', 'record-gesture'),
         ready: button('下一步', 'portrait') + button('重錄', 'reset-gesture', 'secondary'),
       };
       const recording = state.startsWith('recording-');
@@ -741,15 +743,17 @@ function updateUltimate() {
   const used = quest.ultimateStage !== null;
   const energy = quest.ultimateEnergy;
   const ready = quest.canCastUltimate;
-  const key = `${active}/${used}/${energy}/${ready}/${camera.gesture.state}`;
+  const useGesture = method === 'camera' && camera.gesture.profile;
+  const key = `${active}/${used}/${energy}/${ready}/${Boolean(useGesture)}/${camera.gesture.armed}`;
   if (key === ultimateKey) return;
   ultimateKey = key;
   ultimateHud.hidden = !active;
   ultimateHud.classList.toggle('ready', ready);
   ultimateButton.disabled = !ready;
   ultimateMeter.value = energy;
+  const cue = useGesture && ready ? (camera.gesture.armed ? '保持自訂表情或按 Z' : '先放鬆再做表情，或按 Z') : '已充滿';
   byId('ultimate-state').textContent = used ? '本趟已使用'
-    : energy === ULTIMATE_ENERGY ? (camera.gesture.profile ? '做出自訂表情或按 Z' : '已充滿')
+    : energy === ULTIMATE_ENERGY ? cue
       : `${energy} / ${ULTIMATE_ENERGY} · 每趟限一次`;
 }
 
@@ -1032,7 +1036,8 @@ function frame(now) {
   const frameTime = now - previousTime;
   const dt = Math.min(.06, frameTime / 1000);
   previousTime = now;
-  camera.scan(now, front === 'calibration', front === 'portrait');
+  camera.scan(now, front === 'calibration', front === 'portrait',
+    !front && method === 'camera' && quest.canCastUltimate);
   if (front === 'calibration' || front === 'gesture') updateCameraSetup();
   const input = getInput(now);
   if (!front) {
