@@ -56,7 +56,7 @@ export const BOSS_ROUNDS = [
   { sequence: ['neutral'], seconds: 3 },
   { sequence: ['tilt'], seconds: 3 },
   { sequence: ['jump'], seconds: 2 },
-  { sequence: ['smile', 'jump'], seconds: 2 },
+  { sequence: ['smile', 'jump'], seconds: 2.4, perStep: true },
   { sequence: ['smile'], seconds: 8, hold: 3 },
 ];
 
@@ -64,7 +64,7 @@ export const STANDARD_BOSS_ROUNDS = [
   { sequence: ['neutral'], seconds: 2.6 },
   { sequence: ['tilt', 'jump'], seconds: 2.9 },
   { sequence: ['smile'], seconds: 1.7 },
-  { sequence: ['jump', 'smile', 'tilt'], seconds: 3.3 },
+  { sequence: ['jump', 'smile', 'tilt'], seconds: 2.4, perStep: true },
   { sequence: ['smile'], seconds: 6.5, hold: 3 },
 ];
 

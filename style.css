@@ -191,11 +191,18 @@ footer a:hover{color:var(--mint)}
 .combo-meter{height:3px;margin-top:4px;border-radius:9px;overflow:hidden;background:#4c3d63}
 .combo-meter i{display:block;width:100%;height:100%;background:#d6b7ff;transform-origin:left}
 .combo-hud.bonus .combo-meter i{background:#ffdb8d}
-.boss-hud{position:absolute;top:9px;left:50%;transform:translateX(-50%);width:min(310px,77%);padding:7px 10px;background:#251731ec;border:1px solid #795579;border-radius:9px;text-align:center}
+.boss-hud{position:absolute;top:9px;left:50%;transform:translateX(-50%);width:min(340px,91%);padding:8px 10px;background:#251731f5;border:1px solid #795579;border-radius:9px;text-align:center}
 .boss-cards{display:flex;justify-content:center;gap:5px;margin-bottom:4px}
 .boss-cards span{display:grid;place-items:center;border-radius:4px;border:1px solid #ffa9bd;background:#603a61;color:#ffdded;width:22px;height:27px;font-size:14px}
 .boss-cards .gone{background:#30243d;border-color:#5d4868;color:#7e698d}
-.boss-prompt{color:#fff3fa;font-size:clamp(11px,1.7vw,15px);font-weight:900}
+.boss-cards .current{background:#faab96;color:#361e36;border-color:#ffe0c0}
+.boss-sequence{display:flex;justify-content:center;gap:5px;margin:7px 0}
+.boss-sequence span{color:#e2d2ed;background:#392a47;border:1px solid #64516e;border-radius:6px;padding:3px 6px;font-size:clamp(11px,1.8vw,14px);font-weight:700}
+.boss-sequence .current{color:#251630;background:#ffe3ab;border-color:#fff1c3}
+.boss-sequence .done{color:var(--mint);border-color:#739887}
+.boss-cue{display:flex;align-items:center;justify-content:center;gap:8px;min-height:23px}
+.boss-prompt{color:#fff3fa;font-size:clamp(13px,1.9vw,17px);font-weight:900}
+.boss-time{flex:none;color:#ffddaa;font-size:12px;font-variant-numeric:tabular-nums}
 .boss-bar{margin-top:5px}
 .boss-bar i{background:#ffc18d}
 dialog{color:var(--ink);width:min(calc(100% - 24px),490px);max-height:calc(100% - 32px);border:1px solid #635780;background:#211d36;border-radius:14px;padding:22px;box-shadow:0 24px 85px #070511a6}
@@ -207,6 +214,10 @@ dialog::backdrop{background:#0c091dcc}
 .dialog-body ul{padding-left:20px;margin:10px 0}
 .score-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;text-align:left}
 .score-table th,.score-table td{padding:7px 5px;border-bottom:1px solid #4b405f;font-size:12px}
+.public-scores td{white-space:nowrap}
+.public-scores td small{display:block;color:#c9badc;font-size:11px}
+.public-scores td b{color:var(--mint)}
+.score-note{color:#d9cde9;font-size:12px;margin:0 0 8px}
 .score-tabs{display:flex;gap:7px;margin-bottom:10px}
 .score-tabs button{padding:4px 9px;border:1px solid #67567e;border-radius:6px;background:#372d4d}
 .score-tabs button[aria-pressed=true]{background:var(--mint);color:#192c34}

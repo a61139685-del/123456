@@ -1,10 +1,11 @@
-import { ACTIONS, SPIRITS, STAGES } from './levels.mjs?v=5';
-import { COMBO_SECONDS, Quest } from './game.mjs?v=7';
-import { Scene, drawCharacterIcon } from './scene.mjs?v=7';
+import { ACTIONS, SPIRITS, STAGES } from './levels.mjs?v=8';
+import { COMBO_SECONDS, Quest } from './game.mjs?v=8';
+import { Scene, drawCharacterIcon } from './scene.mjs?v=8';
 import { CHARACTERS, getCharacter } from './characters.mjs?v=7';
 import { CALIBRATION, FaceCamera } from './camera.mjs';
 import { Sound } from './audio.mjs?v=4';
 import { OnlineRoom, randomCode } from './multiplayer.mjs?v=7';
+import { Leaderboard, RANK_ID } from './leaderboard.mjs?v=8';
 
 const byId = id => document.getElementById(id);
 const overlay = byId('screen-overlay');
@@ -17,6 +18,7 @@ const camera = new FaceCamera(byId('camera-video'));
 const scene = new Scene(byId('game'));
 const sound = new Sound();
 const multiplayer = new OnlineRoom();
+const leaderboard = new Leaderboard(multiplayer.endpoint);
 const pressed = new Set();
 const tapped = new Set();
 const touches = new Map();
@@ -52,6 +54,8 @@ let introIndex = -1;
 let cameraError = '';
 let photoNote = '';
 let scoreTab = demo ? 'demo' : 'standard';
+let scoreScope = leaderboard.endpoint ? 'public' : 'local';
+let scoreRequest = 0;
 let resultSaved = false;
 let overlayKey = '';
 let savedFocus = null;
@@ -148,14 +152,16 @@ function addScore() {
   const key = quest.demo ? SCORE_KEY : SHORT_ROUTE_SCORE_KEY;
   const existing = scores(key);
   const entries = existing.filter(entry => entry.demo === quest.demo);
-  entries.push({
+  const entry = {
     seconds: Math.round(quest.elapsed * 100) / 100,
     gems: quest.gems, method: quest.method, retries: quest.retries, demo: quest.demo,
-    rescued: quest.savedSpirits.size, combo: quest.bestCombo,
-  });
+    rescued: quest.savedSpirits.size, combo: quest.bestCombo, character: quest.character.id,
+  };
+  entries.push(entry);
   const legacy = quest.demo ? existing.filter(entry => !entry.demo) : [];
   const limited = [...legacy, ...entries.sort(compareScores).slice(0, 5)];
   try { localStorage.setItem(key, JSON.stringify(limited)); } catch {}
+  leaderboard.submit(entry);
 }
 
 function button(label, action, className = 'primary') {
@@ -350,6 +356,7 @@ function showDialog(kind) {
   let content;
   if (kind === 'scores') {
     scoreTab = demo ? 'demo' : 'standard';
+    scoreScope = leaderboard.endpoint ? 'public' : 'local';
     content = '<div id="scores-content"></div>';
   } else {
     content = `<div class="dialog-body">
@@ -364,7 +371,7 @@ function showDialog(kind) {
       <p>精簡後的正式路線集中在長坑洞、窄跳台和雙重藤蔓。魔王會連續出題，最後一張牌需維持微笑三秒。第一次玩可以從快速展示模式開始。</p>
       <p>用 <kbd>Esc</kbd> 暫停。右上方的 <kbd>BGM</kbd> 可以單獨開關背景音樂。</p>
       <p>網頁版會顯示同房玩家。要在場景裡看到彼此，請選相同路線並跑到同一關。也可以建立朋友房，把房間連結分享給同學。角色會以匿名編號顯示。</p>
-      <p>鏡頭畫面與頭像在裝置上處理。排行榜儲存在目前的瀏覽器。</p>
+      <p>公開網頁版會用匿名編號把新通關成績登上公開排行。鏡頭畫面與頭像在裝置上處理。</p>
     </div>`;
   }
   dialog.innerHTML = `<div class="dialog-head"><h2 id="dialog-title">${kind === 'scores' ? '通關排行' : '遊玩說明'}</h2><button type="button" class="dialog-close" data-dialog-close aria-label="關閉">✕</button></div>${content}`;
@@ -372,7 +379,7 @@ function showDialog(kind) {
   dialog.showModal();
 }
 
-function updateScores() {
+function localScoreGroups() {
   const original = scores(SCORE_KEY);
   const previousRuns = original.filter(entry => !entry.demo);
   const groups = [
@@ -380,31 +387,86 @@ function updateScores() {
     { id: 'demo', title: '快速展示', entries: original.filter(entry => entry.demo) },
   ];
   if (previousRuns.length) groups.push({ id: 'legacy', title: '舊版路線', entries: previousRuns });
-  const entries = (groups.find(group => group.id === scoreTab) ?? groups[0]).entries.sort(compareScores).slice(0, 5);
-  const tabs = `<div class="score-tabs">${groups.map(group =>
-    `<button type="button" data-score-tab="${group.id}" aria-pressed="${scoreTab === group.id}">${group.title}</button>`).join('')}</div>`;
+  return groups;
+}
+
+function renderScores(result, entries, isPublic) {
+  if (isPublic) {
+    const rows = entries.filter(entry => entry && typeof entry.id === 'string' && RANK_ID.test(entry.id) &&
+      Number.isSafeInteger(entry.centiseconds) && Number.isSafeInteger(entry.gems) &&
+      Object.hasOwn(methodText, entry.method)).map((entry, index) => {
+        const yours = entry.id === leaderboard.you;
+        const time = `${timeText(Math.floor(entry.centiseconds / 100))}.${String(entry.centiseconds % 100).padStart(2, '0')}`;
+        return `<tr><td>${index + 1}</td><td>玩家 ${entry.id.toUpperCase()}${yours ? ' <b>你</b>' : ''}<small>${getCharacter(entry.character).name} · ${methodText[entry.method]}</small></td><td>${time}</td><td>${entry.gems}</td></tr>`;
+      }).join('');
+    result.innerHTML = rows
+      ? `<table class="score-table public-scores"><thead><tr><th scope="col">排名</th><th scope="col">玩家</th><th scope="col">時間</th><th scope="col">星光</th></tr></thead><tbody>${rows}</tbody></table>`
+      : '<p class="score-note">這條路線還沒有公開成績。打敗魔王後會自動登記。</p>';
+    return;
+  }
   const rows = entries.map((entry, index) =>
     `<tr><td>${index + 1}</td><td>${timeText(entry.seconds)}</td><td>${entry.gems}</td><td>${Number.isInteger(entry.rescued) ? entry.rescued : '—'}</td><td>${methodText[entry.method]}</td><td>${entry.retries}</td></tr>`).join('');
-  byId('scores-content').innerHTML = tabs + (rows
+  result.innerHTML = rows
     ? `<table class="score-table"><thead><tr><th>排名</th><th>時間</th><th>星光</th><th>精靈</th><th>操作</th><th>續關</th></tr></thead><tbody>${rows}</tbody></table>`
-    : '<p class="dialog-body">目前還沒有紀錄。打敗魔王後會自動登記通關時間。</p>');
+    : '<p class="score-note">這台裝置還沒有通關紀錄。</p>';
+}
+
+function updateScores() {
+  const isPublic = scoreScope === 'public';
+  const groups = localScoreGroups().filter(group => !isPublic || group.id !== 'legacy');
+  const group = groups.find(item => item.id === scoreTab) ?? groups[0];
+  scoreTab = group.id;
+  const scope = leaderboard.endpoint
+    ? `<div class="score-tabs" aria-label="成績來源">${[['public', '公開排行'], ['local', '本機紀錄']].map(([id, title]) =>
+      `<button type="button" data-score-scope="${id}" aria-pressed="${scoreScope === id}">${title}</button>`).join('')}</div>`
+    : '';
+  const tabs = `<div class="score-tabs" aria-label="路線">${groups.map(item =>
+    `<button type="button" data-score-tab="${item.id}" aria-pressed="${group.id === item.id}">${item.title}</button>`).join('')}</div>`;
+  const note = isPublic ? '<p class="score-note">各路線取前 10 名，每個瀏覽器以最快成績參加。</p>' : '';
+  byId('scores-content').innerHTML = scope + tabs + note + '<div id="score-results" aria-live="polite"></div>';
+  if (isPublic) void refreshScores(group.id);
+  else renderScores(byId('score-results'), group.entries.sort(compareScores).slice(0, 5), false);
+}
+
+async function refreshScores(route) {
+  const result = byId('score-results');
+  const request = ++scoreRequest;
+  result.textContent = '正在讀取公開排行…';
+  try {
+    await leaderboard.flush();
+    const entries = await leaderboard.list(route);
+    if (request === scoreRequest && result.isConnected) renderScores(result, entries, true);
+  } catch {
+    if (request === scoreRequest && result.isConnected) {
+      result.innerHTML = '<p class="score-note">暫時無法讀取公開排行。</p><button type="button" class="action secondary" data-score-refresh>重新讀取</button>';
+    }
+  }
 }
 
 dialog.addEventListener('click', event => {
   if (event.target.closest('[data-dialog-close]')) dialog.close();
-  const tab = event.target.closest('[data-score-tab]');
-  if (tab) {
-    scoreTab = tab.dataset.scoreTab;
+  const scope = event.target.closest('[data-score-scope]');
+  const route = event.target.closest('[data-score-tab]');
+  if (scope || route) {
+    if (scope) scoreScope = scope.dataset.scoreScope;
+    else scoreTab = route.dataset.scoreTab;
     updateScores();
-    dialog.querySelector('[aria-pressed="true"]')?.focus();
+    const selector = scope ? '[data-score-scope]' : '[data-score-tab]';
+    dialog.querySelector(`${selector}[aria-pressed="true"]`)?.focus();
   }
+  if (event.target.closest('[data-score-refresh]')) void refreshScores(scoreTab);
 });
 dialog.addEventListener('close', () => {
+  scoreRequest++;
   if (savedFocus?.isConnected) savedFocus.focus({ preventScroll: true });
   savedFocus = null;
 });
 byId('help-button').addEventListener('click', () => showDialog('help'));
 byId('scores-button').addEventListener('click', () => showDialog('scores'));
+window.addEventListener('online', () => {
+  if (dialog.open && scoreScope === 'public' && byId('score-results')) void refreshScores(scoreTab);
+  else void leaderboard.flush();
+});
 byId('pause-button').addEventListener('click', () => quest.pause());
 byId('audio-button').setAttribute('aria-pressed', String(sound.enabled));
 byId('audio-button').addEventListener('click', event => {
@@ -444,7 +506,7 @@ window.addEventListener('keydown', event => {
   event.preventDefault();
   pressed.add(event.code);
   const action = keyboard[event.code];
-  if (!event.repeat && action !== 'tilt') tapped.add(action);
+  if (!event.repeat && (action !== 'tilt' || quest.state === 'boss')) tapped.add(action);
 });
 window.addEventListener('keyup', event => pressed.delete(event.code));
 window.addEventListener('blur', () => {
@@ -477,7 +539,7 @@ for (const control of document.querySelectorAll('[data-touch]')) {
     control.setPointerCapture(event.pointerId);
     const action = control.dataset.touch;
     touches.set(event.pointerId, action);
-    if (action !== 'tilt') tapped.add(action);
+    if (action !== 'tilt' || quest.state === 'boss') tapped.add(action);
     if (quest.method === 'keyboard' && pressed.size === 0) quest.method = 'touch';
     control.setAttribute('aria-pressed', 'true');
   });
@@ -666,30 +728,45 @@ function updateBoss() {
     intro: '撲克臉大魔王登場！', point: '星光命中！',
     miss: boss.blocked ? '泡泡護盾擋住了撲克牌！' : '被撲克牌擊中了！', victory: '魔王露出了笑容！',
   };
+  const prompting = boss.phase === 'prompt';
+  const controls = method === 'camera' ? 'camera' : coarsePointer.matches ? 'touch' : 'keyboard';
+  const touchNames = { neutral: '放開所有按鈕', tilt: '加速', jump: '跳躍', smile: '星光' };
+  const actionLabel = id => controls === 'camera' ? ACTIONS[id].face : controls === 'touch' ? touchNames[id] : ACTIONS[id].keys;
   let prompt = label[boss.phase];
   let fill = 0;
-  if (boss.phase === 'prompt') {
-    const action = ACTIONS[round.sequence[boss.step]];
-    const key = method === 'camera' ? '' : ` / ${action.keys}`;
+  const timerText = byId('boss-time');
+  if (prompting) {
+    const id = round.sequence[boss.step];
+    const action = actionLabel(id);
     const timer = `${Math.max(1, Math.ceil(boss.remaining))} 秒`;
+    if (timerText.textContent !== timer) timerText.textContent = timer;
+    const start = controls === 'camera' ? '放鬆' : `放開 ${action}`;
     if (round.hold) {
-      const reset = method === 'camera' ? '先放鬆，再微笑蓄力' : '放開 X，再按住蓄力';
-      const cue = boss.released ? `保持${action.face}${key} 3 秒` : reset;
-      prompt = `${cue} · ${timer}`;
+      const hold = controls === 'camera' ? '保持微笑' : `按住 ${action}`;
+      prompt = boss.released ? `${hold} ${round.hold} 秒` : `先${start}，再蓄力`;
       fill = boss.hold / round.hold;
     } else {
-      const steps = round.sequence.length > 1 ? ` · ${boss.step+1} / ${round.sequence.length}` : '';
-      prompt = `${action.glyph} ${action.face}${key}${steps} · ${timer}`;
+      const steps = round.sequence.length > 1 ? `第 ${boss.step + 1} 步 · ` : '';
+      const cue = controls === 'camera' || id === 'neutral' ? action : `按 ${action}`;
+      prompt = steps + (boss.released ? cue : `先${start}，再做一次`);
       fill = boss.remaining / round.seconds;
     }
   }
-  const key = `${boss.round}/${prompt}`;
+  const key = `${boss.round}/${boss.phase}/${boss.step}/${controls}/${prompt}`;
   if (key !== bossKey) {
     bossKey = key;
     byId('boss-prompt').textContent = prompt;
-    byId('boss-cards').setAttribute('aria-label', `魔王剩 ${rounds.length-boss.round} 張牌`);
+    byId('boss-cards').setAttribute('aria-label', `魔王剩 ${rounds.length - boss.round} 張牌`);
     byId('boss-cards').innerHTML = rounds.map((_, index) =>
-      `<span aria-hidden="true" class="${index < boss.round ? 'gone' : ''}">♠</span>`).join('');
+      `<span aria-hidden="true" class="${index < boss.round ? 'gone' : index === boss.round && prompting ? 'current' : ''}">♠</span>`).join('');
+    const sequence = byId('boss-sequence');
+    sequence.hidden = !prompting || round.sequence.length < 2;
+    sequence.innerHTML = sequence.hidden ? '' : round.sequence.map((id, index) => {
+      const state = index < boss.step ? 'done' : index === boss.step ? 'current' : 'next';
+      return `<span class="${state}" ${state === 'current' ? 'aria-current="step"' : ''}>${state === 'done' ? '✓' : index + 1} ${actionLabel(id)}</span>`;
+    }).join('');
+    timerText.hidden = !prompting;
+    byId('boss-bar').hidden = !prompting;
   }
   byId('boss-fill').style.width = `${Math.max(0, Math.min(1, fill)) * 100}%`;
 }

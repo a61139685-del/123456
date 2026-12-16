@@ -1,5 +1,5 @@
-import { PLAYER_X } from './game.mjs?v=7';
-import { SPIRITS } from './levels.mjs?v=5';
+import { PLAYER_X } from './game.mjs?v=8';
+import { SPIRITS } from './levels.mjs?v=8';
 import { getCharacter } from './characters.mjs?v=7';
 
 const W = 480, H = 255;

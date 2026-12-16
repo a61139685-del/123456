@@ -1,4 +1,4 @@
-import { BOSS_ROUNDS, STANDARD_BOSS_ROUNDS, buildStage } from './levels.mjs?v=5';
+import { BOSS_ROUNDS, STANDARD_BOSS_ROUNDS, buildStage } from './levels.mjs?v=8';
 import { getCharacter } from './characters.mjs?v=7';
 
 export const PLAYER_X = 257;
@@ -426,7 +426,8 @@ export class Quest {
         boss.hold = 0;
         const next = this.bossRounds[boss.round];
         boss.remaining = next.seconds;
-        boss.released = next.sequence[0] !== 'smile' || !input.smile;
+        const first = next.sequence[0];
+        boss.released = !(first === 'smile' || next.perStep) || !input[first];
         this.event('count');
       }
       return;
@@ -447,11 +448,13 @@ export class Quest {
     } else {
       boss.stable = correct && boss.released ? boss.stable + dt : 0;
       const holdTime = action === 'neutral' ? .42 : .13;
-      if (boss.stable >= holdTime) {
+      const tapped = round.perStep && this.method !== 'camera' && correct && boss.released;
+      if (tapped || boss.stable >= holdTime) {
         if (boss.step < round.sequence.length - 1) {
           boss.step++;
           boss.stable = 0;
           boss.released = !input[round.sequence[boss.step]];
+          if (round.perStep) boss.remaining = round.seconds;
           this.event('skill');
         } else {
           this.bossPoint();
