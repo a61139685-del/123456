@@ -2,7 +2,7 @@ import { ACTIONS, SPIRITS, STAGES } from './levels.mjs?v=8';
 import { COMBO_SECONDS, Quest, ULTIMATE_ENERGY } from './game.mjs?v=10';
 import { Scene, drawCharacterIcon } from './scene.mjs?v=11';
 import { CHARACTERS, getCharacter } from './characters.mjs?v=7';
-import { CALIBRATION, FaceCamera, drawPortrait } from './camera.mjs?v=11';
+import { CALIBRATION, FaceCamera, drawPortrait } from './camera.mjs?v=12';
 import { Sound } from './audio.mjs?v=10';
 import { OnlineRoom, randomCode } from './multiplayer.mjs?v=7';
 import { Leaderboard, RANK_ID, RANK_NAME } from './leaderboard.mjs?v=10';
@@ -825,6 +825,10 @@ function updateHUD(now, inputs) {
 
   const resume = overlay.querySelector('[data-action="resume"],[data-action="retry"]');
   if (resume) resume.disabled = method === 'camera' && !ready;
+  if (front === 'portrait') {
+    const capture = overlay.querySelector('[data-action="capture"]');
+    capture.disabled = !ready || !camera.photoLandmarks;
+  }
   if (count) {
     const counter = byId('ready-count');
     const value = String(Math.max(1, Math.ceil(quest.count)));
@@ -1020,7 +1024,7 @@ function frame(now) {
   const frameTime = now - previousTime;
   const dt = Math.min(.06, frameTime / 1000);
   previousTime = now;
-  camera.scan(now, front === 'calibration');
+  camera.scan(now, front === 'calibration', front === 'portrait');
   if (front === 'calibration' || front === 'gesture') updateCameraSetup();
   const input = getInput(now);
   if (!front) {

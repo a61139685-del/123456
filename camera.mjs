@@ -111,6 +111,8 @@ export class FaceCamera {
     this.lastDetection = -Infinity;
     this.lastSeen = -Infinity;
     this.error = null;
+    this.photoFrame = null;
+    this.photoLandmarks = null;
   }
 
   async start() {
@@ -183,6 +185,8 @@ export class FaceCamera {
     this.video.pause();
     this.video.srcObject = null;
     this.error = null;
+    this.photoFrame = null;
+    this.photoLandmarks = null;
     this.lastSeen = -Infinity;
     this.expressions.reset();
     this.gesture.reset();
@@ -193,7 +197,11 @@ export class FaceCamera {
     return this.detector.detectForVideo(source, this.lastDetection);
   }
 
-  scan(now, calibrating) {
+  scan(now, calibrating, framing = false) {
+    if (!framing && this.photoFrame) {
+      this.photoFrame = null;
+      this.photoLandmarks = null;
+    }
     if (!this.stream || !this.detector || this.error || this.video.readyState < 2) return false;
     if (now - this.lastScan < 57 || this.lastFrame === this.video.currentTime) return false;
     const dt = Math.min(.12, (now - this.lastScan) / 1000);
@@ -201,8 +209,20 @@ export class FaceCamera {
     this.lastFrame = this.video.currentTime;
 
     let result;
+    let source = this.video;
+    if (framing) {
+      const { videoWidth: width, videoHeight: height } = this.video;
+      if (this.photoFrame?.width !== width || this.photoFrame?.height !== height) {
+        this.photoFrame = document.createElement('canvas');
+        this.photoFrame.width = width;
+        this.photoFrame.height = height;
+      }
+      this.photoLandmarks = null;
+      source = this.photoFrame;
+      source.getContext('2d').drawImage(this.video, 0, 0);
+    }
     try {
-      result = this.detect(this.video, now);
+      result = this.detect(source, now);
     } catch (error) {
       this.error = error;
       this.lastSeen = -Infinity;
@@ -221,6 +241,7 @@ export class FaceCamera {
     }
 
     this.lastSeen = now;
+    if (framing) this.photoLandmarks = face;
     const width = this.video.videoWidth;
     const height = this.video.videoHeight;
     const eyes = [face[33], face[263]];
@@ -240,19 +261,9 @@ export class FaceCamera {
   }
 
   capture() {
-    if (!this.stream || !this.detector || this.error || this.video.readyState < 2) return null;
-    const { videoWidth: width, videoHeight: height } = this.video;
-    const frame = document.createElement('canvas');
-    frame.width = width;
-    frame.height = height;
-    frame.getContext('2d').drawImage(this.video, 0, 0);
-    let landmarks;
-    try {
-      [landmarks] = this.detect(frame, performance.now()).faceLandmarks;
-    } catch {
-      return null;
-    }
-    if (!landmarks) return null;
+    const landmarks = this.photoLandmarks;
+    if (!this.photoFrame || !landmarks || !this.isReady(performance.now(), 350)) return null;
+    const { width, height } = this.photoFrame;
 
     const eyes = [[33, 133], [362, 263]].map(([outer, inner]) => ({
       x: (landmarks[outer].x + landmarks[inner].x) * width / 2,
@@ -272,6 +283,10 @@ export class FaceCamera {
     const faceSpan = Math.max(Math.abs(right.x - left.x), Math.abs(chin.y - top.y));
     const space = 2 * Math.min(x, y, width - x, height - y);
     if (space < faceSpan * 1.1) return null;
+    const frame = document.createElement('canvas');
+    frame.width = width;
+    frame.height = height;
+    frame.getContext('2d').drawImage(this.photoFrame, 0, 0);
     return { frame, x, y, roll, size: Math.min(Math.max(55, faceSpan * 1.43), space) };
   }
 }
