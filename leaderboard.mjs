@@ -2,10 +2,12 @@ import { randomCode } from './multiplayer.mjs?v=7';
 
 const PROFILE_KEY = 'face-quest-rank-player-v1';
 const PUBLIC_ID_KEY = 'face-quest-rank-id-v1';
+const NICKNAME_KEY = 'face-quest-rank-nickname-v1';
 const PENDING_KEY = 'face-quest-rank-pending-v1';
 const ROUTES = ['standard', 'demo'];
 const PRIVATE_ID = /^[a-f0-9]{32}$/;
 export const RANK_ID = /^[a-f0-9]{8}$/;
+export const RANK_NAME = /^[\p{L}\p{N} _-]{0,12}$/u;
 
 function read(key) {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -27,6 +29,7 @@ export class Leaderboard {
     this.token = PRIVATE_ID.test(profile ?? '') ? profile : randomCode(16);
     write(PROFILE_KEY, this.token);
     this.you = read(PUBLIC_ID_KEY);
+    this.nickname = read(NICKNAME_KEY) ?? '';
     this.pending = new Map();
   }
 
@@ -44,6 +47,21 @@ export class Leaderboard {
     const result = await this.request(route);
     if (!Array.isArray(result.scores)) throw new Error('Invalid leaderboard response');
     return result.scores;
+  }
+
+  async saveNickname(nickname) {
+    const result = await this.request('standard', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: JSON.stringify({ token: this.token, nickname }),
+    });
+    if (!RANK_ID.test(result.you ?? '') || typeof result.nickname !== 'string' || !RANK_NAME.test(result.nickname)) {
+      throw new Error('Invalid profile response');
+    }
+    this.you = result.you;
+    this.nickname = result.nickname;
+    write(PUBLIC_ID_KEY, this.you);
+    write(NICKNAME_KEY, this.nickname);
   }
 
   submit(entry) {

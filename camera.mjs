@@ -1,3 +1,5 @@
+import { UltimateGesture } from './gesture.mjs?v=10';
+
 const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, value));
 const fresh = () => ({ tilt: false, jump: false, smile: false });
 const abs = Math.abs;
@@ -90,6 +92,7 @@ export class FaceCamera {
   constructor(video) {
     this.video = video;
     this.expressions = new Expressions();
+    this.gesture = new UltimateGesture();
     this.token = 0;
     this.lastFrame = -1;
     this.lastScan = -Infinity;
@@ -170,6 +173,7 @@ export class FaceCamera {
     this.face = null;
     this.lastSeen = -Infinity;
     this.expressions.reset();
+    this.gesture.reset();
   }
 
   scan(now, calibrating) {
@@ -187,13 +191,17 @@ export class FaceCamera {
       this.face = null;
       this.lastSeen = -Infinity;
       this.expressions.loseFace();
+      this.gesture.loseFace();
       return false;
     }
     const face = result.faceLandmarks[0];
     const categories = result.faceBlendshapes[0]?.categories;
     if (!face || !categories?.length) {
       this.face = null;
-      if (now - this.lastSeen > 220) this.expressions.loseFace();
+      if (now - this.lastSeen > 220) {
+        this.expressions.loseFace();
+        this.gesture.loseFace();
+      }
       return true;
     }
 
@@ -205,6 +213,7 @@ export class FaceCamera {
     const angle = Math.atan2((eyes[1].y - eyes[0].y) * height, (eyes[1].x - eyes[0].x) * width) * 180 / Math.PI;
     const scores = {};
     for (const { categoryName, score } of categories) scores[categoryName] = score;
+    this.gesture.observe(scores, dt);
     const jump = scores.jawOpen ?? 0;
     const smile = ((scores.mouthSmileLeft ?? 0) + (scores.mouthSmileRight ?? 0)) / 2;
     const values = this.expressions.observe({ angle, jump, smile });
@@ -220,16 +229,22 @@ export class FaceCamera {
     if (!this.face || !this.isReady(performance.now())) return null;
     const { videoWidth: width, videoHeight: height } = this.video;
     const top = this.face[10], bottom = this.face[152], nose = this.face[1];
-    const size = clamp(abs(bottom.y - top.y) * height * 1.31, 55, Math.min(width, height));
-    const left = clamp(nose.x * width - size / 2, 0, width - size);
-    const y = clamp((top.y + bottom.y) * height / 2 - size / 2, 0, height - size);
+    const [leftEye, rightEye] = [this.face[33], this.face[263]];
+    const eyeCenter = (leftEye.x + rightEye.x) / 2;
+    const roll = Math.atan2((rightEye.y - leftEye.y) * height, (rightEye.x - leftEye.x) * width);
+    const faceHeight = Math.hypot((bottom.y - top.y) * height, (bottom.x - top.x) * width);
+    const size = clamp(faceHeight * 1.43, 55, Math.min(width, height));
+    const centerX = (eyeCenter + nose.x) / 2 * width;
+    const centerY = (top.y + bottom.y) / 2 * height;
     const portrait = document.createElement('canvas');
     portrait.width = 144;
     portrait.height = 144;
     const context = portrait.getContext('2d');
-    context.translate(144, 0);
-    context.scale(-1, 1);
-    context.drawImage(this.video, left, y, size, size, 0, 0, 144, 144);
+    const pixels = portrait.width / size;
+    context.translate(portrait.width / 2, portrait.height / 2);
+    context.scale(-pixels, pixels);
+    context.rotate(-roll);
+    context.drawImage(this.video, -centerX, -centerY);
     return portrait;
   }
 }

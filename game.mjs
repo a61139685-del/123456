@@ -4,9 +4,11 @@ import { getCharacter } from './characters.mjs?v=7';
 export const PLAYER_X = 257;
 export const MAX_HEARTS = 4;
 export const COMBO_SECONDS = 1.85;
+export const ULTIMATE_ENERGY = 28;
 const GRAVITY = 1350;
 const CRUMBLE_SECONDS = .67;
-const IDLE_INPUT = Object.freeze({ tilt: false, jump: false, smile: false });
+const ULTIMATE_STARS = 24;
+const IDLE_INPUT = Object.freeze({ tilt: false, jump: false, smile: false, ultimate: false });
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
 export class Quest {
@@ -29,6 +31,8 @@ export class Quest {
     this.savedSpirits = new Set();
     this.skyChests = new Set();
     this.bestCombo = 0;
+    this.ultimateEnergy = 0;
+    this.ultimateStage = null;
     this.loadStage(0);
   }
 
@@ -37,6 +41,7 @@ export class Quest {
     this.stage = buildStage(index, this.demo);
     this.collected = new Set();
     this.cleared = new Set();
+    this.bridges = [];
     this.checkpoint = this.stage.flags[0];
     this.boss = null;
     this.resetPosition();
@@ -135,6 +140,46 @@ export class Quest {
     return this.stage.speed * (this.character.speed ?? 1);
   }
 
+  get canCastUltimate() {
+    return this.state === 'run' && this.ultimateStage === null && this.ultimateEnergy >= ULTIMATE_ENERGY;
+  }
+
+  castUltimate() {
+    if (!this.canCastUltimate) return;
+    this.ultimateStage = this.index;
+    this.ultimateEnergy = 0;
+    const groundY = this.stage.platforms[0].y;
+    const { platforms, upper, vines, flags, floors, gems, exit } = this.stage;
+    for (const [index, floor] of platforms.entries()) {
+      const next = platforms[index + 1];
+      if (next && floor.end < next.x) {
+        this.bridges.push({ x: floor.end, end: next.x, y: groundY });
+      }
+      floor.y = groundY;
+      floor.gap = 0;
+    }
+    floors.push(...this.bridges);
+    for (const flag of flags) flag.y = groundY;
+    upper.first.kind = 'upper';
+    this.crumbleEnds.clear();
+    for (const vine of vines) this.cleared.add(vine.id);
+    if ((this.grounded && platforms.includes(this.support)) || this.y > groundY) {
+      this.y = groundY;
+      this.vy = 0;
+    }
+
+    const first = Math.min(exit - 2, this.x + 26);
+    const length = Math.min(950, exit - 2 - first);
+    for (let index = 0; index < ULTIMATE_STARS; index++) {
+      const x = first + length * index / (ULTIMATE_STARS - 1);
+      const y = groundY - 30 + (index % 3 - 1) * 8;
+      gems.push({ id: gems.length, x, y, ultimate: true });
+    }
+    this.drape('ultimate', this.x, this.y - 33, 1.15);
+    this.announce('星光大招！道路淨空，快收集出現的星光！', 3.2);
+    this.event('ultimate');
+  }
+
   get multiplier() {
     if (this.combo >= 10) return 3;
     if (this.combo >= 5) return 2;
@@ -180,9 +225,14 @@ export class Quest {
     this.combo++;
     this.comboTime = COMBO_SECONDS;
     this.bestCombo = Math.max(this.bestCombo, this.combo);
-    this.gems += this.multiplier;
+    this.awardStars(this.multiplier);
     this.drape(this.multiplier > 1 ? 'combo' : 'gem', gem.x, gem.y, .48);
     this.event('gem', this.combo);
+  }
+
+  awardStars(points) {
+    this.gems += points;
+    if (this.ultimateStage === null) this.ultimateEnergy = Math.min(ULTIMATE_ENERGY, this.ultimateEnergy + points);
   }
 
   drape(kind, x, y, time) {
@@ -256,6 +306,7 @@ export class Quest {
     const jumpPressed = input.jump && !this.lastInput.jump;
     const smilePressed = input.smile && !this.lastInput.smile;
     const comboPressed = input.smile && input.tilt && !(this.lastInput.smile && this.lastInput.tilt);
+    const ultimatePressed = input.ultimate && !this.lastInput.ultimate;
     this.lastInput = { ...input };
     this.inputs = { ...input };
 
@@ -263,6 +314,7 @@ export class Quest {
       this.bossTick(dt, input);
       return;
     }
+    if (ultimatePressed) this.castUltimate();
     this.runTick(dt, input, jumpPressed, smilePressed, comboPressed);
   }
 
@@ -364,7 +416,7 @@ export class Quest {
     const { chest } = this.stage.upper;
     if (!this.skyChests.has(this.index) && Math.abs(chest.x - this.x) <= 31 && Math.abs(chest.y - (this.y - 29)) <= 32) {
       this.skyChests.add(this.index);
-      this.gems += chest.reward;
+      this.awardStars(chest.reward);
       this.drape('chest', chest.x, chest.y, .9);
       this.announce(`找到二樓寶箱！星光 +${chest.reward}`, 2.6);
       this.event('chest');
@@ -377,7 +429,8 @@ export class Quest {
       this.announce('雙重藤蔓！一發星光可以穿過兩道', 1.9);
     } else if (nextPlatform?.gap > 180 && nextPlatform.end - this.x < 320 && nextPlatform.end - this.x > 135 && this.hintTime <= 0) {
       this.announce('長坑洞前先加速，跳起後保持到落地。', 1.9);
-    } else if (this.stage.info.narrowHint && nextPlatform && nextPlatform.end - nextPlatform.x < 440 && this.hintTime <= 0) {
+    } else if (this.ultimateStage !== this.index && this.stage.info.narrowHint && nextPlatform &&
+      nextPlatform.end - nextPlatform.x < 440 && this.hintTime <= 0) {
       this.announce(this.stage.info.narrowHint, 1.7);
     }
 

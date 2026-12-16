@@ -1,4 +1,4 @@
-import { PLAYER_X } from './game.mjs?v=8';
+import { PLAYER_X } from './game.mjs?v=10';
 import { SPIRITS } from './levels.mjs?v=8';
 import { getCharacter } from './characters.mjs?v=7';
 
@@ -569,6 +569,18 @@ function effects(g,quest,camera,player,bossX) {
       rect(g,player+14,y-4,reach,8,'#91f7d0');
       rect(g,player+16,y-2,reach-3,4,'#f6ffe0');
       sparkle(g,player+17+reach,y,12,'#e9ffbc');
+    } else if (effect.kind === 'ultimate') {
+      if (mutedMotion.matches) continue;
+      g.strokeStyle = '#b6ffe5';
+      g.lineWidth = 4 * (1 - fraction) + 1;
+      g.beginPath();
+      g.arc(x, y, 20 + fraction * W, 0, Math.PI * 2);
+      g.stroke();
+      for (let i = 0; i < 18; i++) {
+        const angle = i * Math.PI / 9;
+        const distance = fraction * (70 + (i % 4) * 24) + 12;
+        sparkle(g, x + Math.cos(angle) * distance, y + Math.sin(angle) * distance, 2 + i % 4, '#fff3bb');
+      }
     } else if(effect.kind==='enemy'){
       const px=bossX+(player-bossX)*Math.min(1,fraction*1.6);
       rect(g,px-4,y+fraction*34,9,12,'#fff2da');
@@ -624,6 +636,10 @@ export class Scene {
     for(const platform of quest.stage.platforms) {
       ledge(g,platform.x/2-camera,platform.end/2-camera,platform.y/2,p,camera);
     }
+    for (const bridge of quest.bridges) {
+      upperLedge(g, bridge.x / 2 - camera, bridge.end / 2 - camera, bridge.y / 2,
+        { ...p, grass: '#a9f9df', soil: '#486c83', hill: '#e6ffd6' }, false, 0);
+    }
     if (quest.stage.upper) drawUpperRoute(g, quest, camera, p, time);
     for(const item of quest.stage.flags){
       const x=item.x/2-camera;
@@ -631,7 +647,11 @@ export class Scene {
     }
     for(const item of quest.stage.gems) {
       const x=item.x/2-camera;
-      if(x>-10&&x<W+10&&!quest.collected.has(item.id)) gem(g,x,item.y/2+Math.sin(time*4+x*.05)*1.7,time);
+      if (x > -10 && x < W + 10 && !quest.collected.has(item.id)) {
+        const y = item.y / 2 + Math.sin(time * 4 + x * .05) * 1.7;
+        if (item.ultimate) sparkle(g, x, y, 7, '#b0ffe9');
+        else gem(g, x, y, time);
+      }
     }
     for(const item of quest.stage.vines) {
       const x=item.x/2-camera;

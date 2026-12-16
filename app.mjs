@@ -1,11 +1,11 @@
 import { ACTIONS, SPIRITS, STAGES } from './levels.mjs?v=8';
-import { COMBO_SECONDS, Quest } from './game.mjs?v=8';
-import { Scene, drawCharacterIcon } from './scene.mjs?v=8';
+import { COMBO_SECONDS, Quest, ULTIMATE_ENERGY } from './game.mjs?v=10';
+import { Scene, drawCharacterIcon } from './scene.mjs?v=10';
 import { CHARACTERS, getCharacter } from './characters.mjs?v=7';
-import { CALIBRATION, FaceCamera } from './camera.mjs';
-import { Sound } from './audio.mjs?v=4';
+import { CALIBRATION, FaceCamera } from './camera.mjs?v=10';
+import { Sound } from './audio.mjs?v=10';
 import { OnlineRoom, randomCode } from './multiplayer.mjs?v=7';
-import { Leaderboard, RANK_ID } from './leaderboard.mjs?v=8';
+import { Leaderboard, RANK_ID, RANK_NAME } from './leaderboard.mjs?v=10';
 
 const byId = id => document.getElementById(id);
 const overlay = byId('screen-overlay');
@@ -38,6 +38,14 @@ const STORY = [
   { title: '撲克臉大魔王', text: '魔王用撲克牌封住了王國的表情，街上從此一片安靜。' },
   { title: '最後的表情精靈' },
 ];
+const GESTURE_GUIDANCE = {
+  neutral: '先放鬆臉部，記錄你的正常臉。接著做一個大招表情，例如噘嘴或抬眉。',
+  'recording-neutral': '看向鏡頭，保持正常臉。',
+  pose: '選一個容易重複的表情，例如噘嘴或抬眉，對著框線做並保持一下。',
+  'recording-pose': '保持你的大招表情，直到讀取完成。',
+  different: '這個表情和正常臉太像。換個動作，或把表情做得明顯一點。',
+  ready: '已記住你的表情。能量滿時，保持這個表情約半秒就能放大招。',
+};
 const compareScores = (a, b) => a.seconds - b.seconds || b.gems - a.gems;
 const STAGE_MUSIC = ['meadow', 'forest', 'castle'];
 const timeText = time => {
@@ -69,6 +77,7 @@ let savedFocus = null;
 let previousTime = performance.now();
 let hudKey = '';
 let bossKey = '';
+let ultimateKey = '';
 let rescueKey = '';
 let cueKey = '';
 let comboKey = '';
@@ -180,7 +189,8 @@ function card(tag, title, body, actions = '', extra = '') {
 }
 
 function updateOverlay(force = false) {
-  const key = front ? `${front}/${front === 'intro' ? introIndex : front === 'calibration' ? camera.expressions.step : ''}`
+  const detail = { intro: introIndex, calibration: camera.expressions.step, gesture: camera.gesture.state };
+  const key = front ? `${front}/${detail[front] ?? ''}`
     : `${quest.state}/${quest.state === 'between' ? quest.index : ''}`;
   if (!force && key === overlayKey) return;
   const focusInOverlay = overlay.contains(document.activeElement);
@@ -220,6 +230,19 @@ function updateOverlay(force = false) {
       overlay.innerHTML = card('表情校準', step.label, step.text,
         button('改用鍵盤', 'fallback', 'secondary'),
         `<div class="steps">${steps}</div><div class="cal-progress" aria-hidden="true"><i id="cal-fill"></i></div>`);
+    } else if (front === 'gesture') {
+      const state = camera.gesture.state;
+      const gestureAction = {
+        neutral: button('記錄正常臉', 'record-gesture'),
+        pose: button('記錄大招表情', 'record-gesture'),
+        different: button('再錄一次', 'record-gesture'),
+        ready: button('下一步', 'portrait') + button('重錄', 'reset-gesture', 'secondary'),
+      };
+      const recording = state.startsWith('recording-');
+      const skip = state === 'ready' ? '' : button('用 Z 或按鈕施放', 'skip-gesture', 'secondary');
+      overlay.innerHTML = card('鏡頭設定', '自訂大招表情', GESTURE_GUIDANCE[state],
+        (gestureAction[state] ?? '') + skip,
+        recording ? '<progress id="gesture-meter" aria-label="表情記錄進度" max="1" value="0"></progress>' : '');
     } else if (front === 'portrait') {
       overlay.innerHTML = card('校準完成', `把你的臉借給${character.name}`, '拍一張圓形頭像帶進遊戲。照片只留在這一次遊戲。<span id="photo-note"></span>',
         button('拍照並開始', 'capture') + button('使用動物原本的臉', 'play', 'secondary'));
@@ -248,7 +271,7 @@ function updateOverlay(force = false) {
         `<div class="result-stats"><span>時間 ${timeText(quest.elapsed)}</span><span>星光 ${quest.gems}</span><span>續關 ${quest.retries}</span><span>精靈 ${quest.savedSpirits.size} / ${SPIRITS.length}</span><span>寶箱 ${quest.skyChests.size} / ${STAGES.length}</span><span>最高 ${quest.bestCombo} 連擊</span></div>`);
     }
   }
-  if (front === 'calibration' || front === 'portrait') {
+  if (['calibration', 'gesture', 'portrait'].includes(front)) {
     overlay.classList.add('camera-setup');
     const preview = document.createElement('div');
     preview.className = 'setup-preview';
@@ -349,6 +372,23 @@ function playAction(action) {
     case 'fallback':
     case 'switch-input': switchInput(); break;
     case 'retry-camera': startCamera(); break;
+    case 'record-gesture':
+      camera.gesture.record();
+      updateOverlay();
+      break;
+    case 'reset-gesture':
+      camera.gesture.reset();
+      updateOverlay();
+      break;
+    case 'skip-gesture':
+      camera.gesture.reset();
+      front = 'portrait';
+      updateOverlay();
+      break;
+    case 'portrait':
+      front = 'portrait';
+      updateOverlay();
+      break;
     case 'capture': {
       const photo = camera.capture();
       if (photo) {
@@ -392,6 +432,7 @@ function showDialog(kind) {
       <ul><li>歪頭或按住 <kbd>Shift</kbd> 加速，頭回正就恢復一般速度。</li>
       <li>張嘴或按 <kbd>Space</kbd> 跳躍。落地後先閉嘴，再做下一次跳躍。</li>
       <li>微笑或按 <kbd>X</kbd> 發射星光清除紫色藤蔓。</li>
+      <li>累積 28 點星光可放一次大招。魔王戰前，做出設定的表情、按 <kbd>Z</kbd> 或按大招按鈕。當關跑道會淨空，並出現一串可收集的星光。</li>
       <li>Boss 前補滿生命。依亮起的提示做表情，最後維持微笑或按住 <kbd>X</kbd> 三秒。</li></ul>
       <p>路上每關有一隻泡泡精靈。跳起救芽芽，發射星光救火花，加速穿過泡泡救歪歪。每救一隻，就有一個泡泡護盾替你擋一次傷害。</p>
       <p>趁連擊條用完前接著撿星光。5 連擊起，每顆值 2 點。10 連擊起，每顆值 3 點。</p>
@@ -425,7 +466,9 @@ function renderScores(result, entries, isPublic) {
       Object.hasOwn(methodText, entry.method)).map((entry, index) => {
         const yours = entry.id === leaderboard.you;
         const time = `${timeText(Math.floor(entry.centiseconds / 100))}.${String(entry.centiseconds % 100).padStart(2, '0')}`;
-        return `<tr><td>${index + 1}</td><td>玩家 ${entry.id.toUpperCase()}${yours ? ' <b>你</b>' : ''}<small>${getCharacter(entry.character).name} · ${methodText[entry.method]}</small></td><td>${time}</td><td>${entry.gems}</td></tr>`;
+        const name = typeof entry.nickname === 'string' && RANK_NAME.test(entry.nickname) && entry.nickname
+          ? entry.nickname : `玩家 ${entry.id.toUpperCase()}`;
+        return `<tr><td>${index + 1}</td><td>${name}${yours ? ' <b>你</b>' : ''}<small>${getCharacter(entry.character).name} · ${methodText[entry.method]}</small></td><td>${time}</td><td>${entry.gems}</td></tr>`;
       }).join('');
     result.innerHTML = rows
       ? `<table class="score-table public-scores"><thead><tr><th scope="col">排名</th><th scope="col">玩家</th><th scope="col">時間</th><th scope="col">星光</th></tr></thead><tbody>${rows}</tbody></table>`
@@ -451,10 +494,44 @@ function updateScores() {
   const tabs = `<div class="score-tabs" aria-label="路線">${groups.map(item =>
     `<button type="button" data-score-tab="${item.id}" aria-pressed="${group.id === item.id}">${item.title}</button>`).join('')}</div>`;
   const note = isPublic ? '<p class="score-note">各路線取前 10 名，每個瀏覽器以最快成績參加。</p>' : '';
-  byId('scores-content').innerHTML = scope + tabs + note + '<div id="score-results" aria-live="polite"></div>';
-  if (isPublic) void refreshScores(group.id);
+  const nicknameForm = isPublic ? `<form id="rank-name-form">
+    <label for="rank-name">公開暱稱</label>
+    <div><input id="rank-name" name="nickname" maxlength="24" autocomplete="off" placeholder="輸入遊戲暱稱"><button type="submit">儲存</button></div>
+    <p id="rank-name-status" role="status">最多 12 字。留空可用玩家編號。</p>
+  </form>` : '';
+  byId('scores-content').innerHTML = scope + nicknameForm + tabs + note + '<div id="score-results" aria-live="polite"></div>';
+  if (isPublic) {
+    byId('rank-name').value = leaderboard.nickname;
+    void refreshScores(group.id);
+  }
   else renderScores(byId('score-results'), group.entries.sort(compareScores).slice(0, 5), false);
 }
+
+dialog.addEventListener('submit', async event => {
+  const form = event.target;
+  if (form.id !== 'rank-name-form') return;
+  event.preventDefault();
+  const input = form.elements.nickname;
+  const name = input.value.trim().normalize('NFKC');
+  const status = form.querySelector('[role="status"]');
+  if (!RANK_NAME.test(name)) {
+    status.textContent = '請用 12 字以內的文字、數字、空格、連字號或底線。';
+    return;
+  }
+  const save = form.querySelector('button');
+  save.disabled = true;
+  try {
+    await leaderboard.saveNickname(name);
+    if (!form.isConnected) return;
+    input.value = leaderboard.nickname;
+    status.textContent = name ? '暱稱已儲存。' : '已改用玩家編號。';
+    void refreshScores(scoreTab);
+  } catch {
+    status.textContent = '暱稱暫時無法儲存，請再試一次。';
+  } finally {
+    save.disabled = false;
+  }
+});
 
 async function refreshScores(route) {
   const result = byId('score-results');
@@ -529,6 +606,7 @@ window.addEventListener('keydown', event => {
     else quest.pause();
     return;
   }
+  if (event.code === 'KeyZ' && !event.repeat) quest.castUltimate();
   if (method === 'camera' || !keyboard[event.code] || !['run', 'boss', 'countdown'].includes(quest.state)) return;
   if (event.code === 'Space' && event.target.closest?.('button')) return;
   event.preventDefault();
@@ -582,7 +660,8 @@ for (const control of document.querySelectorAll('[data-touch]')) {
 
 function getInput(now) {
   if (method === 'camera') {
-    return camera.isReady(now, 250) ? camera.expressions.active : { tilt: false, jump: false, smile: false };
+    return camera.isReady(now, 250) ? { ...camera.expressions.active, ultimate: camera.gesture.active }
+      : { tilt: false, jump: false, smile: false, ultimate: false };
   }
   const result = { tilt: false, jump: false, smile: false };
   for (const code of pressed) result[keyboard[code]] = true;
@@ -592,17 +671,19 @@ function getInput(now) {
   return result;
 }
 
-function updateCalibration() {
+function updateCameraSetup() {
   if (camera.error) {
     camera.stop();
     cameraError = '鏡頭辨識暫時中斷。可重新校準，或切換鍵盤。';
     front = 'camera-error';
     updateOverlay();
-  } else if (camera.expressions.step >= CALIBRATION.length) {
-    front = 'portrait';
-    updateOverlay();
-    sound.play('clear');
-  } else {
+  } else if (front === 'calibration') {
+    if (camera.expressions.step >= CALIBRATION.length) {
+      front = 'gesture';
+      updateOverlay();
+      sound.play('clear');
+      return;
+    }
     const key = `calibration/${camera.expressions.step}`;
     if (overlayKey !== key) {
       updateOverlay();
@@ -610,7 +691,34 @@ function updateCalibration() {
     }
     const fill = byId('cal-fill');
     if (fill) fill.style.width = `${Math.min(100, camera.expressions.meter / .52 * 100)}%`;
+  } else {
+    updateOverlay();
+    const meter = byId('gesture-meter');
+    if (meter) meter.value = camera.gesture.progress;
   }
+}
+
+const ultimateHud = byId('ultimate-hud');
+const ultimateMeter = byId('ultimate-meter');
+const ultimateButton = byId('ultimate-button');
+ultimateMeter.max = ULTIMATE_ENERGY;
+ultimateButton.addEventListener('click', () => quest.castUltimate());
+
+function updateUltimate() {
+  const active = !front && ['run', 'countdown', 'paused', 'between'].includes(quest.state) && !quest.boss;
+  const used = quest.ultimateStage !== null;
+  const energy = quest.ultimateEnergy;
+  const ready = quest.canCastUltimate;
+  const key = `${active}/${used}/${energy}/${ready}/${camera.gesture.state}`;
+  if (key === ultimateKey) return;
+  ultimateKey = key;
+  ultimateHud.hidden = !active;
+  ultimateHud.classList.toggle('ready', ready);
+  ultimateButton.disabled = !ready;
+  ultimateMeter.value = energy;
+  byId('ultimate-state').textContent = used ? '本趟已使用'
+    : energy === ULTIMATE_ENERGY ? (camera.gesture.profile ? '做出自訂表情或按 Z' : '已充滿')
+      : `${energy} / ${ULTIMATE_ENERGY} · 每趟限一次`;
 }
 
 function updateRescues(active) {
@@ -882,13 +990,14 @@ function frame(now) {
   const dt = Math.min(.06, frameTime / 1000);
   previousTime = now;
   camera.scan(now, front === 'calibration');
-  if (front === 'calibration') updateCalibration();
+  if (front === 'calibration' || front === 'gesture') updateCameraSetup();
   const input = getInput(now);
   if (!front) {
     if (method === 'camera' && !camera.isReady(now, 1150)) quest.pause('camera');
     if (method !== 'camera' || camera.isReady(now, 250)) quest.tick(dt, input);
   }
   updateHUD(now, input);
+  updateUltimate();
   updateBoss();
   updateMusic();
   if (!document.hidden) multiplayer.tick(now, playerSnapshot(now));
