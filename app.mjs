@@ -1,9 +1,9 @@
 import { ACTIONS, SPIRITS, STAGES } from './levels.mjs?v=8';
-import { BOSS_ULTIMATE, COMBO_SECONDS, Quest, ULTIMATE_ENERGY } from './game.mjs?v=13';
-import { Scene, drawCharacterIcon } from './scene.mjs?v=13';
+import { BOSS_ULTIMATE, COMBO_SECONDS, Quest, ULTIMATE_ENERGY } from './game.mjs?v=15';
+import { Scene, drawCharacterIcon, stagePreview } from './scene.mjs?v=15';
 import { CHARACTERS, getCharacter } from './characters.mjs?v=7';
 import { CALIBRATION, FaceCamera, drawPortrait } from './camera.mjs?v=14';
-import { Sound } from './audio.mjs?v=10';
+import { Sound } from './audio.mjs?v=15';
 import { OnlineRoom, randomCode } from './multiplayer.mjs?v=7';
 import { Leaderboard, RANK_ID, RANK_NAME } from './leaderboard.mjs?v=10';
 
@@ -26,8 +26,11 @@ const pressed = new Set();
 const tapped = new Set();
 const touches = new Map();
 const inputRows = [...document.querySelectorAll('[data-input]')];
+for (const row of inputRows) row.insertAdjacentHTML('beforeend','<span hidden class="expression-meter" aria-hidden="true"><i></i></span>');
 const levelCards = [...document.querySelectorAll('[data-level]')];
-const coarsePointer = matchMedia('(pointer: coarse)');
+levelCards.forEach((card,index) => stagePreview(card.querySelector('canvas'),index));
+const coarsePointer = matchMedia('(any-pointer: coarse)');
+const touchCapable = () => navigator.maxTouchPoints > 0 || coarsePointer.matches;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const demoFromURL = new URLSearchParams(location.search).get('demo') === '1';
 const SCORE_KEY = 'face-quest-scores-v1';
@@ -75,6 +78,11 @@ let scoreTab = demo ? 'demo' : 'standard';
 let scoreScope = leaderboard.endpoint ? 'public' : 'local';
 let scoreRequest = 0;
 let resultSaved = false;
+let bestMessage = '';
+function preciseTime(seconds) {
+  const hundredths=Math.round(seconds*100);
+  return timeText(hundredths/100)+'.'+String(hundredths%100).padStart(2,'0');
+}
 let overlayKey = '';
 let savedFocus = null;
 let previousTime = performance.now();
@@ -113,8 +121,8 @@ const characterButtons = CHARACTERS.map(option => {
   choice.setAttribute('role', 'radio');
   choice.style.setProperty('--skin', option.colors.scarf);
   const portrait = document.createElement('canvas');
-  portrait.width = 66;
-  portrait.height = 62;
+  portrait.width = 82;
+  portrait.height = 68;
   portrait.setAttribute('aria-hidden', 'true');
   drawCharacterIcon(portrait, option);
   const details = document.createElement('span');
@@ -138,6 +146,11 @@ function updateCharacterPicker() {
 }
 
 function chooseCharacter(option) {
+  if (option !== character) {
+    sound.unlock();
+    sound.play('select');
+    if (!reducedMotion.matches) byId('game').animate([{filter:'brightness(1.12)'},{filter:'none'}],{duration:220});
+  }
   character = option;
   quest.init(demo, method, character.id);
   try { localStorage.setItem(CHARACTER_KEY, character.id); } catch {}
@@ -176,6 +189,10 @@ function addScore() {
     gems: quest.gems, method: quest.method, retries: quest.retries, demo: quest.demo,
     rescued: quest.savedSpirits.size, combo: quest.bestCombo, character: quest.character.id,
   };
+  const previous = entries.slice().sort(compareScores)[0];
+  bestMessage = !previous ? '第一次通關！' : entry.seconds < previous.seconds
+    ? `刷新個人紀錄 · 快了 ${(previous.seconds-entry.seconds).toFixed(2)} 秒`
+    : `個人最佳 ${preciseTime(previous.seconds)}`;
   entries.push(entry);
   const legacy = quest.demo ? existing.filter(entry => !entry.demo) : [];
   const limited = [...legacy, ...entries.sort(compareScores).slice(0, 5)];
@@ -199,6 +216,9 @@ function updateOverlay(force = false) {
   const focusInOverlay = overlay.contains(document.activeElement);
   overlayKey = key;
   characterPicker.hidden = front !== 'home';
+  document.body.dataset.view = front || 'play';
+  document.body.dataset.state = quest.state;
+  if (front==='home' || front==='intro' || quest.state==='countdown') window.scrollTo(0,0);
   overlay.className = 'screen-overlay';
   if (overlay.contains(cameraView)) cameraPanel.insertBefore(cameraView, cameraPanelNext);
   overlay.replaceChildren();
@@ -206,9 +226,14 @@ function updateOverlay(force = false) {
   if (front === 'home') {
     overlay.classList.add('home');
     overlay.append(byId('home-template').content.cloneNode(true));
+    if (touchCapable()) {
+      const touchStart=overlay.querySelector('[data-action="keyboard"]');
+      touchStart.querySelector('span').textContent='觸控開始';
+      touchStart.querySelector('svg').innerHTML='<path d="M8 9V6a4 4 0 0 1 8 0v2M11 15V6a1.5 1.5 0 0 1 3 0v6l3-1 4 3v4l-3 4h-7l-6-7q0-3 3-1l3 2"/>';
+    }
     const toggle = overlay.querySelector('[data-action="demo"]');
     toggle.setAttribute('aria-pressed', String(demo));
-    toggle.innerHTML = demo ? '快速展示已開啟 <span aria-hidden="true">✓</span>' : '快速展示模式 <span aria-hidden="true">›</span>';
+    toggle.innerHTML = '<i aria-hidden="true"></i>快速展示模式';
   } else if (front || !['run', 'boss'].includes(quest.state)) {
     overlay.classList.add('center');
     if (front === 'intro') {
@@ -218,7 +243,9 @@ function updateOverlay(force = false) {
       const skip = finalPage ? '' : button('略過故事', 'skip-intro', 'secondary');
       overlay.innerHTML = card(`故事序章 · ${introIndex + 1} / ${STORY.length}`, chapter.title,
         chapter.text ?? `${character.name}還能做表情。和牠一起找回大家的笑容。`,
-        button(nextLabel, 'next-intro') + skip);
+        button(nextLabel, 'next-intro') + skip,
+        '<div class="story-steps">'+STORY.map((_,i)=>'<i class="'+(i===introIndex?'current':'')+'"></i>').join('')+'</div>');
+      overlay.querySelector('.overlay-card').insertAdjacentHTML('beforeend','<button class="text-button" data-action="home">返回選角</button>');
     } else if (front === 'loading') {
       overlay.innerHTML = card('鏡頭設定', '正在啟動鏡頭', '請在瀏覽器允許使用鏡頭。遊戲只在你的裝置上分析畫面。',
         button('改用鍵盤', 'fallback', 'secondary'));
@@ -284,7 +311,7 @@ function updateOverlay(force = false) {
         : fullRescue ? '三隻精靈用自己的表情，教魔王重新笑了起來。' : '原來魔王只是忘了怎麼笑。你把表情還給了大家。';
       overlay.innerHTML = card(fullRescue ? '全員救出' : '冒險完成', '王國又笑了！', ending,
         button('再玩一次', 'home') + button('查看排行', 'scores', 'secondary'),
-        `<div class="result-stats"><span>時間 ${timeText(quest.elapsed)}</span><span>星光 ${quest.gems}</span><span>續關 ${quest.retries}</span><span>精靈 ${quest.savedSpirits.size} / ${SPIRITS.length}</span><span>寶箱 ${quest.skyChests.size} / ${STAGES.length}</span><span>最高 ${quest.bestCombo} 連擊</span></div>`);
+        `<div class="best-time">${bestMessage}</div><div class="result-stats"><span>時間 ${preciseTime(quest.elapsed)}</span><span>星光 ${quest.gems}</span><span>續關 ${quest.retries}</span><span>精靈 ${quest.savedSpirits.size} / ${SPIRITS.length}</span><span>寶箱 ${quest.skyChests.size} / ${STAGES.length}</span><span>最高 ${quest.bestCombo} 連擊</span></div>`);
     }
   }
   if (['calibration', 'gesture', 'portrait'].includes(front)) {
@@ -319,7 +346,7 @@ function selectInput(selection) {
   sound.unlock();
   method = selection;
   front = 'intro';
-  quest.init(demo, selection === 'keyboard' && coarsePointer.matches ? 'touch' : selection, character.id);
+  quest.init(demo, selection === 'keyboard' && touchCapable() ? 'touch' : selection, character.id);
   quest.state = 'home';
   introIndex = 0;
   updateOverlay();
@@ -358,7 +385,7 @@ function switchInput() {
   method = 'keyboard';
   clearInput();
   if (front) {
-    quest.method = coarsePointer.matches ? 'touch' : 'keyboard';
+    quest.method = touchCapable() ? 'touch' : 'keyboard';
     startGame();
     return;
   }
@@ -471,7 +498,8 @@ function showDialog(kind) {
       <p>路上每關有一隻泡泡精靈。跳起救芽芽，發射星光救火花，加速穿過泡泡救歪歪。每救一隻，就有一個泡泡護盾替你擋一次傷害。</p>
       <p>趁連擊條用完前接著撿星光。5 連擊起，每顆值 2 點。10 連擊起，每顆值 3 點。</p>
       <p>踩到紫色彈簧時跳躍，就能登上二樓。跟著箭頭再跳一次拿寶箱。森林的跳台會碎掉，城堡的金色彈簧能把你彈上高塔。</p>
-      <p>精簡後的正式路線集中在長坑洞、窄跳台和雙重藤蔓。魔王會連續出題，最後一張牌需維持微笑三秒。第一次玩可以從快速展示模式開始。</p>
+      <p>平台邊緣的箭頭是起跳點。金色雙箭頭代表長坑洞，先加速再起跳，直到落地。第一次玩可以從快速展示模式開始。</p>
+      <p>鏡頭模式下，每個動作旁的短條會顯示離觸發門檻還有多遠。大招充滿後先放鬆，再做自訂表情，保持到圓環填滿。</p>
       <p>用 <kbd>Esc</kbd> 暫停。右上方的 <kbd>BGM</kbd> 可以單獨開關背景音樂。</p>
       <p>網頁版會顯示同房玩家。要在場景裡看到彼此，請選相同路線並跑到同一關。也可以建立朋友房，把房間連結分享給同學。角色會以匿名編號顯示。</p>
       <p>公開網頁版會用匿名編號把新通關成績登上公開排行。鏡頭畫面與頭像在裝置上處理。</p>
@@ -499,7 +527,7 @@ function renderScores(result, entries, isPublic) {
       Number.isSafeInteger(entry.centiseconds) && Number.isSafeInteger(entry.gems) &&
       Object.hasOwn(methodText, entry.method)).map((entry, index) => {
         const yours = entry.id === leaderboard.you;
-        const time = `${timeText(Math.floor(entry.centiseconds / 100))}.${String(entry.centiseconds % 100).padStart(2, '0')}`;
+        const time = preciseTime(entry.centiseconds/100);
         const name = typeof entry.nickname === 'string' && RANK_NAME.test(entry.nickname) && entry.nickname
           ? entry.nickname : `玩家 ${entry.id.toUpperCase()}`;
         return `<tr><td>${index + 1}</td><td>${name}${yours ? ' <b>你</b>' : ''}<small>${getCharacter(entry.character).name} · ${methodText[entry.method]}</small></td><td>${time}</td><td>${entry.gems}</td></tr>`;
@@ -510,7 +538,7 @@ function renderScores(result, entries, isPublic) {
     return;
   }
   const rows = entries.map((entry, index) =>
-    `<tr><td>${index + 1}</td><td>${timeText(entry.seconds)}</td><td>${entry.gems}</td><td>${Number.isInteger(entry.rescued) ? entry.rescued : '—'}</td><td>${methodText[entry.method]}</td><td>${entry.retries}</td></tr>`).join('');
+    `<tr><td>${index + 1}</td><td>${preciseTime(entry.seconds)}</td><td>${entry.gems}</td><td>${Number.isInteger(entry.rescued) ? entry.rescued : '—'}</td><td>${methodText[entry.method]}</td><td>${entry.retries}</td></tr>`).join('');
   result.innerHTML = rows
     ? `<table class="score-table"><thead><tr><th>排名</th><th>時間</th><th>星光</th><th>精靈</th><th>操作</th><th>續關</th></tr></thead><tbody>${rows}</tbody></table>`
     : '<p class="score-note">這台裝置還沒有通關紀錄。</p>';
@@ -642,7 +670,7 @@ window.addEventListener('keydown', event => {
   }
   if (event.code === 'KeyZ' && !event.repeat) quest.castUltimate();
   if (method === 'camera' || !keyboard[event.code] || !['run', 'boss', 'countdown'].includes(quest.state)) return;
-  if (event.code === 'Space' && event.target.closest?.('button')) return;
+  if (event.code === 'Space' && event.target.closest?.('button:focus-visible') && event.target !== ultimateButton) return;
   event.preventDefault();
   pressed.add(event.code);
   const action = keyboard[event.code];
@@ -744,6 +772,9 @@ function updateUltimate() {
   const energy = quest.ultimateEnergy;
   const ready = quest.canCastUltimate;
   const useGesture = method === 'camera' && camera.gesture.profile;
+  const poseHold=byId('pose-hold');
+  poseHold.hidden=!(useGesture && ready && camera.gesture.held>0);
+  if (!poseHold.hidden) poseHold.style.setProperty('--angle', 360*camera.gesture.held/camera.gesture.profile.hold+'deg');
   const key = `${active}/${used}/${energy}/${ready}/${Boolean(useGesture)}/${camera.gesture.armed}`;
   if (key === ultimateKey) return;
   ultimateKey = key;
@@ -787,9 +818,10 @@ function updateRescues(active) {
   if (cueKey !== nextCue) {
     cueKey = nextCue;
     const action = ACTIONS[spirit.action];
-    const shortcut = method === 'camera' || coarsePointer.matches ? '' : ` · ${action.keys}`;
+    const shortcut = method === 'camera' || touchCapable() ? '' : ` · ${action.keys}`;
     byId('cue-name').textContent = `${spirit.name}的泡泡`;
-    byId('cue-action').textContent = `${inReach ? spirit.now : spirit.hint}${shortcut}`;
+    const wording = method==='camera' ? spirit.hint : ['靠近時跳起','發射星光破泡泡','加速穿過泡泡'][quest.index];
+    byId('cue-action').textContent = `${inReach ? spirit.now : wording}${shortcut}`;
     rescueCue.style.setProperty('--spirit', spirit.tint);
     rescueCue.classList.toggle('cue-ready', inReach);
   }
@@ -806,6 +838,30 @@ function updateRescues(active) {
   }
 }
 
+function routeHint() {
+  const face = method==='camera';
+  const touch = !face && touchCapable();
+  const jump=face?'張嘴':touch?'跳躍':'Space';
+  const speed=face?'歪頭':touch?'加速':'Shift';
+  const skill=face?'微笑':touch?'星光':'X';
+  const floor=quest.support;
+  if (quest.grounded && floor?.gap) {
+    const distance=floor.end-quest.x;
+    const long=floor.gap>175;
+    if (distance<=quest.speed*(face ? .38 : .265) && distance>=0) {
+      if (touch) return long ? '按住加速，現在跳！' : '現在跳！';
+      return long ? `保持${speed} ＋ ${jump} 起跳！` : `${jump} 起跳！`;
+    }
+    if(long && distance<=quest.speed*.96 && distance>0) return `長坑洞 · ${touch?'按住加速':speed+'加速'}，準備跳！`;
+  }
+  if (quest.upperHint) return quest.upperHint;
+  const vine=quest.stage.vines.find(v=>!quest.cleared.has(v.id) && v.x>quest.x && v.x-quest.x<quest.speed*1.25);
+  if (vine && quest.skillCooldown===0 && !quest.waves.length) return `${skill} 清除${vine.paired?'雙重':''}藤蔓！`;
+  if (quest.hintTime<=0) return '';
+  if (touch && quest.hint===STAGES[0].hint) return '靠近平台邊緣時，按跳躍。';
+  return face ? quest.hint : quest.hint.replace('張嘴',jump+' ').replace('微笑',skill+' ');
+}
+
 function updateHUD(now, inputs) {
   const stage = quest.index;
   const ready = camera.isReady(now);
@@ -820,12 +876,22 @@ function updateHUD(now, inputs) {
   status.classList.toggle('warn', Boolean(camera.error || (camera.stream && !ready)));
   cameraView.classList.toggle('live', Boolean(camera.stream));
 
-  const mode = method === 'camera' ? '鏡頭' : touches.size ? '觸控' : '鍵盤';
+  const mode = method === 'camera' ? '鏡頭' : touches.size || touchCapable() ? '觸控' : '鍵盤';
   if (byId('input-mode').textContent !== mode) byId('input-mode').textContent = mode;
   for (const row of inputRows) {
     row.classList.toggle('active', Boolean(inputs[row.dataset.input]));
+    const meter=row.querySelector('.expression-meter');
+    const live=method==='camera' && ready && !!camera.expressions.smooth;
+    meter.hidden=!live;
+    if(live) {
+      const {smooth,baseline,thresholds}=camera.expressions;
+      const id=row.dataset.input;
+      const value=id==='tilt'?Math.abs(smooth.angle-baseline.angle):smooth[id]-baseline[id];
+      const target=id==='tilt'?thresholds.tilt:thresholds[id]-baseline[id];
+      meter.firstElementChild.style.transform='scaleX('+Math.max(0,Math.min(1,value/target)).toFixed(2)+')';
+    }
     const key = row.querySelector('kbd');
-    key.hidden = method === 'camera';
+    key.hidden = method === 'camera' || touchCapable();
   }
 
   const resume = overlay.querySelector('[data-action="resume"],[data-action="retry"]');
@@ -865,10 +931,19 @@ function updateHUD(now, inputs) {
     }
   }
 
-  byId('touch-controls').hidden = !(coarsePointer.matches && method !== 'camera' &&
+  byId('touch-controls').hidden = !(touchCapable() && method !== 'camera' &&
     ['run', 'boss', 'countdown'].includes(quest.state));
+  const skill=byId('skill-status');
+  skill.hidden=!active || quest.state!=='run';
+  if (!skill.hidden) {
+    const cooling=quest.skillCooldown>0;
+    const text=cooling ? (Math.ceil(quest.skillCooldown*10)/10).toFixed(1)+' 秒':'星光就緒';
+    if (byId('skill-time').textContent!==text) byId('skill-time').textContent=text;
+    skill.classList.toggle('cooling',cooling);
+    if(cooling) skill.style.setProperty('--charge',1-quest.skillCooldown/(character.cooldown??1.25));
+  }
   const visibleHint = active && quest.state === 'run'
-    ? quest.upperHint || (quest.hintTime > 0 ? quest.hint : '')
+    ? routeHint()
     : '';
   hint.hidden = !visibleHint;
   if (hint.textContent !== visibleHint) hint.textContent = visibleHint;
@@ -880,7 +955,13 @@ function updateBoss() {
   const board = byId('boss-hud');
   const visible = quest.state === 'boss' && Boolean(boss);
   board.hidden = !visible;
-  if (!visible) return;
+  if (!visible) {
+    if(bossKey) {
+      bossKey='';
+      document.querySelectorAll('[data-touch].target').forEach(el=>el.classList.remove('target'));
+    }
+    return;
+  }
   const rounds = quest.bossRounds;
   const round = rounds[boss.round];
   const loot = byId('boss-loot');
@@ -895,7 +976,7 @@ function updateBoss() {
     victory: boss.starBurst ? '星光大招擊破魔王！' : '魔王露出了笑容！',
   };
   const prompting = boss.phase === 'prompt';
-  const controls = method === 'camera' ? 'camera' : coarsePointer.matches ? 'touch' : 'keyboard';
+  const controls = method === 'camera' ? 'camera' : touchCapable() ? 'touch' : 'keyboard';
   const touchNames = { neutral: '放開所有按鈕', tilt: '加速', jump: '跳躍', smile: '星光' };
   const actionLabel = id => controls === 'camera' ? ACTIONS[id].face : controls === 'touch' ? touchNames[id] : ACTIONS[id].keys;
   let prompt = label[boss.phase];
@@ -922,6 +1003,9 @@ function updateBoss() {
   if (key !== bossKey) {
     bossKey = key;
     byId('boss-prompt').textContent = prompt;
+    for(const button of document.querySelectorAll('[data-touch]')) {
+      button.classList.toggle('target',prompting && round.sequence[boss.step]===button.dataset.touch);
+    }
     byId('boss-cards').setAttribute('aria-label', `魔王剩 ${rounds.length - boss.round} 張牌`);
     byId('boss-cards').innerHTML = rounds.map((_, index) =>
       `<span aria-hidden="true" class="${index < boss.round ? 'gone' : index === boss.round && prompting ? 'current' : ''}">♠</span>`).join('');
@@ -1032,7 +1116,14 @@ function updateOnlinePanel() {
   }));
 }
 
+let lastPaint = -Infinity;
 function frame(now) {
+  // Menus and pauses do not need display-rate work. Keep camera sampling
+  // and the actual run independent from the menu frame cap.
+  if ((front==='home'||front==='intro'||quest.state==='paused' && !camera.stream) && now-previousTime<31) {
+    requestAnimationFrame(frame);
+    return;
+  }
   const frameTime = now - previousTime;
   const dt = Math.min(.06, frameTime / 1000);
   previousTime = now;
@@ -1052,7 +1143,10 @@ function frame(now) {
   if (!document.hidden) multiplayer.tick(now, playerSnapshot(now));
   updateOnlinePanel();
   const peers = front ? [] : multiplayer.nearby(now, quest.index, quest.demo, quest.x);
-  scene.draw(quest, reducedMotion.matches ? 1.2 : now / 1000, Boolean(front), peers);
+  if (!front || front==='home' || now-lastPaint>=60) {
+    scene.draw(quest, reducedMotion.matches ? 1.2 : now / 1000, Boolean(front), peers);
+    lastPaint=now;
+  }
   requestAnimationFrame(frame);
 }
 

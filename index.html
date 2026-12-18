@@ -7,29 +7,22 @@
   <meta name="description" content="選擇動物造型，用歪頭、張嘴和微笑跑跳，找回表情王國的笑容。">
   <title>臉跑帶跳 · Face Quest</title>
   <link rel="icon" href="./assets/icon.png">
-  <link rel="stylesheet" href="./style.css?v=13">
+  <link rel="stylesheet" href="./style.css?v=15">
 </head>
-<body>
+<body data-view="home">
   <header class="topbar">
     <div class="top-inner">
-      <a class="brand" href="./" aria-label="Face Quest 首頁"><span class="brand-mark" aria-hidden="true"><i></i></span><span>FACE<span class="brand-soft">QUEST</span></span></a>
+      <a class="brand" href="./" aria-label="Face Quest 首頁"><svg width="37" height="37" viewBox="0 0 26 26" shape-rendering="crispEdges" aria-hidden="true"><path fill="#db8435" d="M11 3h4v4h2v2h8v5h-3v2h-3v4h2v5h-5v-2h-6v2H5v-5h2v-4H4v-2H1V9h8V7h2z"/><path fill="#ffcf51" d="M11 1h4v4h2v2h8v5h-3v2h-3v4h2v5h-5v-2h-6v2H5v-5h2v-4H4v-2H1V7h8V5h2z"/><path fill="#fff6ab" d="M11 2h3v4h-3zM2 8h8v2H2z"/><path fill="#181530" d="M9 10h2v4H9zm6 0h2v4h-2zm-3 5h2v1h-2z"/><path fill="#fa9070" d="M6 14h3v2H6zm11 0h3v2h-3z"/></svg><span>FACE<span class="brand-soft">QUEST</span></span></a>
       <div class="top-tools">
+        <button type="button" id="scores-button" class="score-link" aria-label="通關排行"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h10v6a5 5 0 0 1-10 0zM7 5H3v2q0 5 5 5m9-7h4v2q0 5-5 5m-4 2v6m-4 1h8"/></svg><span>通關排行</span></button>
         <button type="button" class="icon-button music-button" id="music-button" aria-pressed="true" aria-label="背景音樂" title="背景音樂">BGM</button>
-        <button type="button" class="icon-button" id="audio-button" aria-pressed="true" aria-label="音效" title="音效"><span aria-hidden="true">♪</span></button>
+        <button type="button" class="icon-button" id="audio-button" aria-pressed="true" aria-label="音效" title="音效"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3zm13 0q3 3 0 6m3-9q6 6 0 12"/></svg></button>
         <button type="button" class="icon-button fullscreen-button" id="fullscreen-button" aria-label="切換全螢幕" title="切換全螢幕"><span class="expand-icon" aria-hidden="true"></span></button>
-        <button type="button" class="help-button" id="help-button"><span aria-hidden="true">?</span> 遊玩說明</button>
+        <button type="button" class="help-button" id="help-button" aria-label="遊玩說明"><span aria-hidden="true">?</span> 遊玩說明</button>
       </div>
     </div>
   </header>
   <main class="shell">
-    <div class="page-title">
-      <div><div class="label title-label"><span class="live-dot"></span> THE EXPRESSION KINGDOM</div><h1>臉跑帶跳</h1></div>
-      <button type="button" id="scores-button" class="score-link"><span aria-hidden="true">♜</span><span>通關排行</span></button>
-    </div>
-    <section id="character-picker" class="character-picker" aria-labelledby="character-title">
-      <h2 id="character-title">選擇造型</h2>
-      <div id="character-options" class="character-options" role="radiogroup" aria-labelledby="character-title"></div>
-    </section>
     <div id="play-layout" class="play-layout">
       <section class="arcade" aria-label="遊戲">
         <div class="arcade-head">
@@ -49,6 +42,7 @@
             <div id="rescue-cue" class="rescue-cue" role="status" hidden><span class="cue-orb" aria-hidden="true"></span><div><strong id="cue-name"></strong><small id="cue-action"></small></div></div>
             <div id="combo-hud" class="combo-hud" hidden><div><strong id="combo-count"></strong><span id="combo-multiplier"></span></div><div class="combo-meter"><i id="combo-fill"></i></div></div>
           </div>
+          <div class="skill-status" id="skill-status" hidden><span>✦</span><b id="skill-time">星光就緒</b><i></i></div>
           <div id="game-hint" class="game-hint" hidden></div>
           <div id="boss-hud" class="boss-hud" hidden>
             <div class="boss-cards" id="boss-cards" aria-label="魔王剩餘牌數"></div>
@@ -59,7 +53,7 @@
           </div>
         </div>
         <div class="arcade-foot">
-          <div><span class="progress-label">旅程進度</span><div id="run-progress" class="progress" role="progressbar" aria-label="當前關卡進度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><span id="progress-number">0%</span></div>
+          <div><span class="progress-label">關卡進度</span><div id="run-progress" class="progress" role="progressbar" aria-label="當前關卡進度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><span id="progress-number">0%</span></div>
           <span class="stage-count" id="stage-count">關卡 01 / 03</span>
         </div>
         <div id="ultimate-hud" class="ultimate-hud" hidden>
@@ -67,16 +61,17 @@
             <div><strong>星光大招</strong><span id="ultimate-state"></span></div>
             <progress id="ultimate-meter" aria-label="大招能量" max="28" value="0"></progress>
           </div>
+          <div id="pose-hold" hidden aria-hidden="true"></div>
           <button type="button" id="ultimate-button" disabled>✦ 放大招 <kbd>Z</kbd></button>
         </div>
         <div id="touch-controls" class="touch-controls" aria-label="觸控操作" hidden>
           <button type="button" data-touch="tilt">» 加速</button>
           <button type="button" data-touch="jump">↑ 跳躍</button>
-          <button type="button" data-touch="smile">✦ 技能</button>
+          <button type="button" data-touch="smile">✦ 星光</button>
         </div>
       </section>
       <aside class="panel" aria-labelledby="input-title">
-        <div class="panel-title"><div><div class="label">EXPRESSION LAB</div><h2 id="input-title">表情控制台</h2></div><span class="face-symbol" aria-hidden="true"><i></i></span></div>
+        <div class="panel-title"><div><div class="label">FACE QUEST</div><h2 id="input-title">表情控制台</h2></div><span class="face-symbol" aria-hidden="true"><i></i></span></div>
         <div class="camera-view" id="camera-view">
           <video id="camera-video" playsinline muted aria-label="本機鏡頭預覽"></video>
           <div class="camera-placeholder" id="camera-placeholder"><span class="face-target"><span>·ᴗ·</span></span></div>
@@ -109,12 +104,16 @@
         </section>
       </aside>
     </div>
+    <section id="character-picker" class="character-picker" aria-labelledby="character-title">
+      <div class="section-title"><h2 id="character-title">選擇夥伴</h2><span class="label">CHOOSE YOUR HERO</span></div>
+      <div id="character-options" class="character-options" role="radiogroup" aria-labelledby="character-title"></div>
+    </section>
     <section class="journey" aria-labelledby="journey-title">
       <div class="section-title"><h2 id="journey-title">冒險路線</h2><span class="label">THE JOURNEY</span></div>
       <div class="stages">
-        <div class="stage-card current" data-level="0" aria-current="step"><span class="stage-icon meadow" aria-hidden="true">✦</span><div><p>STAGE 01</p><h3>新手草原</h3></div><span class="stage-side">跳躍練習</span></div>
-        <div class="stage-card" data-level="1"><span class="stage-icon forest" aria-hidden="true">♠</span><div><p>STAGE 02</p><h3>枯萎森林</h3></div><span class="stage-side">星光技能</span></div>
-        <div class="stage-card" data-level="2"><span class="stage-icon castle" aria-hidden="true">♜</span><div><p>STAGE 03</p><h3>撲克臉城堡</h3></div><span class="stage-side">魔王對決</span></div>
+        <div class="stage-card current" data-level="0" aria-current="step"><canvas width="246" height="136" aria-hidden="true"></canvas><div><p>STAGE 01</p><h3>新手草原</h3></div></div>
+        <div class="stage-card" data-level="1"><canvas width="246" height="136" aria-hidden="true"></canvas><div><p>STAGE 02</p><h3>枯萎森林</h3></div></div>
+        <div class="stage-card" data-level="2"><canvas width="246" height="136" aria-hidden="true"></canvas><div><p>STAGE 03</p><h3>撲克臉城堡</h3></div></div>
       </div>
     </section>
     <footer><span>FACE QUEST <span class="footer-sep">/</span> 表情王國冒險</span><a href="./download.html">下載終端機版 ↓</a></footer>
@@ -122,16 +121,16 @@
   <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
   <template id="home-template">
     <div class="home-copy">
-      <div class="home-kicker"><span></span> 表情王國冒險</div>
-      <h2>把笑容<br><em>帶回王國。</em></h2>
-      <p>撲克臉大魔王把精靈困進了泡泡。<br>把你的表情借給動物夥伴，一起去救牠們！</p>
+      <div class="home-kicker"><span aria-hidden="true">✦</span> 表情王國冒險 <span aria-hidden="true">✦</span></div>
+      <h1>臉跑<em>帶跳</em></h1>
+      <p><span>歪頭加速、張嘴跳躍、微笑發射星光。<br>和動物夥伴一起，救回被困住的精靈！</span><span>歪頭加速，張嘴跳躍<br>微笑發射星光<br>一起拯救精靈！</span></p>
       <div class="home-actions">
-        <button type="button" class="action primary" data-action="camera">使用鏡頭 <span aria-hidden="true">↗</span></button>
-        <button type="button" class="action secondary" data-action="keyboard">鍵盤開始 <span aria-hidden="true">→</span></button>
+        <button type="button" class="action primary" data-action="camera"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="m15 10 7-4v12l-7-4z"/></svg>使用鏡頭</button>
+        <button type="button" class="action secondary" data-action="keyboard"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="5" width="22" height="14" rx="2"/><path d="M5 9h.1M9 9h.1M13 9h.1M17 9h.1M5 12h.1M9 12h.1M13 12h.1M17 12h.1M8 15h8"/></svg><span>鍵盤開始</span></button>
       </div>
       <button type="button" class="text-button demo-button" data-action="demo" aria-pressed="false">快速展示模式 <span aria-hidden="true">›</span></button>
     </div>
   </template>
-  <script type="module" src="./app.mjs?v=14"></script>
+  <script type="module" src="./app.mjs?v=15"></script>
 </body>
 </html>

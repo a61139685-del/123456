@@ -60,6 +60,7 @@ export class Quest {
     this.buffer = 0;
     this.invincible = 0;
     this.skillCooldown = 0;
+    this.skillBuffer = 0;
     this.waves = [];
     this.fx = [];
     this.inputs = { ...IDLE_INPUT };
@@ -237,7 +238,12 @@ export class Quest {
     this.bestCombo = Math.max(this.bestCombo, this.combo);
     this.awardStars(this.multiplier);
     this.drape(this.multiplier > 1 ? 'combo' : 'gem', gem.x, gem.y, .48);
+    if (!gem.ultimate || this.combo%4===0) this.gainText(this.multiplier, gem.x, gem.y);
     this.event('gem', this.combo);
+  }
+
+  gainText(points, x, y) {
+    this.fx.push({ kind:'gain', x:x+20, y:y-66, points, age:0, time:.53 });
   }
 
   awardStars(points) {
@@ -325,16 +331,25 @@ export class Quest {
       this.bossTick(dt, input);
       return;
     }
-    this.runTick(dt, input, jumpPressed, smilePressed, comboPressed);
+    // Bound each physics step so slow camera frames don't shorten jumps.
+    // Only the first step may consume an input edge.
+    const steps = Math.max(1, Math.ceil(dt * 90));
+    for (let i=0; i<steps && this.state==='run'; i++) {
+      this.runTick(dt/steps, input, i===0 && jumpPressed, i===0 && smilePressed, i===0 && comboPressed);
+    }
   }
 
   runTick(dt, input, jumpPressed, smilePressed, comboPressed) {
     const baseSpeed = this.baseSpeed;
     const targetSpeed = input.tilt ? baseSpeed * 1.52 : baseSpeed;
     this.speed += (targetSpeed - this.speed) * Math.min(1, dt * 13);
-    if (smilePressed || comboPressed) this.cast(input.tilt);
-    this.coyote = this.grounded ? .10 : Math.max(0, this.coyote - dt);
-    this.buffer = jumpPressed ? .14 : Math.max(0, this.buffer - dt);
+    this.skillBuffer = smilePressed || comboPressed ? .12 : Math.max(0, this.skillBuffer-dt);
+    if (this.skillBuffer > 0 && this.skillCooldown <= 0) {
+      this.cast(input.tilt);
+      this.skillBuffer = 0;
+    }
+    this.coyote = this.grounded ? .115 : Math.max(0, this.coyote - dt);
+    this.buffer = jumpPressed ? .16 : Math.max(0, this.buffer - dt);
     if (this.buffer > 0 && this.coyote > 0) {
       const spring = this.grounded && this.stage.upper.springs.find(pad =>
         pad.floor === this.support && Math.abs(pad.x - this.x) <= pad.radius);
@@ -427,6 +442,7 @@ export class Quest {
     if (!this.skyChests.has(this.index) && Math.abs(chest.x - this.x) <= 31 && Math.abs(chest.y - (this.y - 29)) <= 32) {
       this.skyChests.add(this.index);
       this.awardStars(chest.reward);
+      this.gainText(chest.reward, chest.x, chest.y);
       this.drape('chest', chest.x, chest.y, .9);
       this.announce(`找到二樓寶箱！星光 +${chest.reward}`, 2.6);
       this.event('chest');
@@ -522,7 +538,7 @@ export class Quest {
     } else {
       boss.stable = correct && boss.released ? boss.stable + dt : 0;
       const holdTime = action === 'neutral' ? .42 : .13;
-      const tapped = round.perStep && this.method !== 'camera' && correct && boss.released;
+      const tapped = action !== 'neutral' && this.method !== 'camera' && correct && boss.released;
       if (tapped || boss.stable >= holdTime) {
         if (boss.step < round.sequence.length - 1) {
           boss.step++;
