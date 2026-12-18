@@ -5,18 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="做一個姿勢，從 20 幅原畫找出最像的一幅，然後看畫解謎。">
   <meta name="theme-color" content="#f1eadc">
+  <link rel="icon" href="./assets/mark.svg" type="image/svg+xml">
   <title>名畫姿勢美術館</title>
-  <link rel="stylesheet" href="./style.css?v=puzzle1">
+  <link rel="stylesheet" href="./style.css?v=atelier1">
 </head>
 <body>
   <header class="site-head">
-    <p class="masthead"><span class="mark" aria-hidden="true">畫</span> 名畫姿勢美術館</p>
-    <div class="sound-controls" role="group" aria-label="聲音設定">
-      <button id="musicSetting" type="button" aria-pressed="true" title="巴赫《C 大調前奏曲》">
-        背景音樂<span class="sound-state" aria-hidden="true"></span>
+    <p class="masthead"><span data-icon="museum"></span>名畫姿勢美術館</p>
+    <div class="sound-controls" role="group" aria-label="畫冊與聲音設定">
+      <button id="collection" type="button"><span data-icon="frames"></span>我的畫冊 <small id="total">0 / 20</small></button>
+      <button id="musicSetting" aria-label="背景音樂" type="button" aria-pressed="true" title="巴赫《C 大調前奏曲》">
+        <span data-icon="music"></span><span>音樂</span><span class="sound-state" aria-hidden="true"></span>
       </button>
-      <button id="effectsSetting" type="button" aria-pressed="true">
-        音效<span class="sound-state" aria-hidden="true"></span>
+      <button id="effectsSetting" aria-label="音效" type="button" aria-pressed="true">
+        <span data-icon="volume"></span><span>音效</span><span class="sound-state" aria-hidden="true"></span>
       </button>
     </div>
   </header>
@@ -27,45 +29,52 @@
         <button id="leaveChallenge" class="plain slim" type="button">退出挑戰</button>
       </div>
       <div class="challenge-stats">
-        <div><span>剩餘時間</span><time id="countdown">02:00</time></div>
+        <div><span id="timeLabel">剩餘時間</span><time id="countdown">02:00</time></div>
         <div><span id="scoreLabel">你的答對數</span><strong id="score">0</strong></div>
         <div id="opponentStat" hidden><span>對手答對數</span><strong id="opponentScore">0</strong></div>
       </div>
       <p id="challengeState" class="challenge-state" role="status"></p>
       <div id="inviteControls" class="invite-controls" hidden>
-        <label for="inviteLink">邀請連結</label>
+        <canvas id="qr" hidden aria-label="隊友可用手機掃描此邀請碼"></canvas>
+        <div class="invitation">
+        <label for="inviteLink">請好友掃碼或開啟邀請連結</label>
         <input id="inviteLink" type="url" readonly>
         <button id="copyInvite" class="outline slim" type="button">複製連結</button>
+        </div>
       </div>
     </section>
     <section class="intro" id="entry" aria-labelledby="intro-title">
-      <p class="gallery-label">互動展覽<span></span>20 幅名畫</p>
+      <p class="gallery-label english" id="kicker">The Pose Gallery</p>
       <h1 id="intro-title">名畫姿勢<span>美術館</span></h1>
-      <p class="intro-description">做一個動作，停住一秒。看看你像哪幅畫，再從畫裡找出答案。</p>
+      <p class="intro-description" id="description">擺個姿勢，定格一秒。看看你像哪幅名畫，再從畫裡找出謎底。</p>
       <div class="actions">
-        <button id="camera" class="primary" type="button">開啟鏡頭</button>
-        <button id="demo" class="outline" type="button">試玩示範</button>
-      </div>
-      <div id="challengeMenu" class="challenge-menu">
-        <button id="soloChallenge" class="outline" type="button">兩分鐘挑戰</button>
-        <button id="createRoom" class="outline" type="button">邀請好友對戰</button>
-        <button id="createPuzzle" class="outline" type="button">雙人拼畫</button>
+        <button id="camera" class="primary" type="button"><span data-icon="camera"></span>開啟鏡頭</button>
+        <button id="handsOn" type="button" class="outline" hidden><span data-icon="hand"></span>手動拼畫</button>
+        <button id="demo" class="outline" type="button"><span data-icon="play"></span>試玩示範</button>
       </div>
       <p id="entryStatus" class="entry-status" role="status">鏡頭畫面只在你的裝置上處理。</p>
+      <div id="challengeMenu" class="challenge-menu">
+        <h2 class="gallery-label">限時挑戰</h2>
+        <button id="soloChallenge" type="button"><span data-icon="clock"></span><span>單人挑戰</span><small>2 分鐘看畫解謎</small></button>
+        <button id="createRoom" type="button"><span data-icon="duo"></span><span>好友對戰</span><small>比比誰答對更多</small></button>
+        <button id="createPuzzle" type="button"><span data-icon="puzzle"></span><span>雙人拼畫</span><small>一起重現 10 幅畫</small></button>
+      </div>
     </section>
     <figure class="feature" id="cover">
-      <div class="art-mount">
-        <div class="art-frame">
-          <img src="./assets/swing.webp" alt="坐在花園鞦韆上的粉紅裙女子，裙擺與鞋子向空中揚起" width="1280" height="1633" fetchpriority="high">
-        </div>
-      </div>
+      <button type="button" class="art-mount" id="inspect" aria-label="放大欣賞原畫">
+        <img id="featured" src="./assets/swing.webp" alt="鞦韆" fetchpriority="high">
+        <span class="zoom" data-icon="expand"></span>
+      </button>
       <figcaption>
-        <span class="feature-title">鞦韆</span>
-        <span>尚・奧諾雷・弗拉戈納爾，約 1767</span>
-        <a href="https://commons.wikimedia.org/wiki/File:Fragonard_-_swing.jpg" target="_blank" rel="noopener noreferrer" aria-label="查看《鞦韆》的作品來源">作品來源</a>
+        <span class="plate"><strong id="plateNumber">01</strong> / 20</span>
+        <span class="feature-title" id="coverTitle">鞦韆</span>
+        <span id="coverCredit">尚・奧諾雷・弗拉戈納爾・約 1767</span>
+        <span class="pager">
+          <button type="button" id="prevWork" aria-label="上一幅" data-icon="back"></button>
+          <button type="button" id="nextWork" aria-label="下一幅" data-icon="forward"></button>
+        </span>
       </figcaption>
     </figure>
-
     <section id="puzzleMemory" class="puzzle-memory" aria-labelledby="memoryTitle" hidden>
       <h2 id="memoryTitle">記住這 10 幅畫</h2>
       <p id="memoryTip"></p>
@@ -83,10 +92,13 @@
       <div class="viewport">
         <canvas id="canvas" width="1280" height="720" aria-label="姿勢辨識畫面" hidden></canvas>
         <img id="original" alt="" hidden>
+        <div class="loading" id="loading" hidden role="status"></div>
+        <button id="enlarge" class="zoom" data-icon="expand" type="button" hidden aria-label="放大原畫"></button>
       </div>
       <div class="stage-foot">
         <p id="status" role="status">鏡頭畫面只在你的裝置上處理。</p>
       </div>
+      <div id="armControls" hidden><label>上臂方向<input type="range" id="upper" min="-180" max="180" value="100"></label><label>前臂方向<input type="range" id="lower" min="-180" max="180" value="75"></label></div>
       <video id="video" autoplay playsinline muted hidden></video>
     </section>
 
@@ -110,6 +122,7 @@
       </section>
       <div id="choices" class="choices" hidden></div>
       <p id="feedback" class="feedback" role="status" hidden></p>
+      <div id="auto" hidden><span id="autoText"></span><button type="button" class="plain slim" id="stay">暫停換題</button></div>
       <div class="panel-actions">
         <button id="next" class="primary" type="button" hidden>下一輪 <kbd>空白鍵</kbd></button>
         <a id="source" class="source" target="_blank" rel="noopener noreferrer" hidden>查看作品來源</a>
@@ -117,18 +130,32 @@
     </section>
     <section id="puzzleProgress" class="puzzle-progress" aria-labelledby="puzzleTitle" hidden>
       <div>
-        <h2 id="puzzleTitle">拼畫紀錄</h2>
+        <h2 id="puzzleTitle">合作拼畫</h2>
         <p id="puzzleLive" role="status">等兩人一起擺好姿勢。</p>
       </div>
+      <canvas width="360" height="240" id="combined" aria-label="兩人的手臂拼成的姿勢"></canvas>
+      <div id="reward" hidden aria-hidden="true"><img id="rewardImg" alt=""><span id="rewardTitle"></span><b>＋1</b></div>
       <ol id="puzzleCompleted" aria-label="已完成作品"></ol>
     </section>
     <section id="results" class="results" aria-labelledby="resultTitle" hidden>
       <h2 id="resultTitle" tabindex="-1">挑戰結束</h2>
       <p id="resultScore"></p>
       <p id="resultOpponent" hidden></p>
+      <p id="best"></p><div id="resultWorks" class="album"></div>
       <button id="restartChallenge" class="primary" type="button">返回挑戰選單</button>
     </section>
   </main>
-  <script type="module" src="./app.mjs?v=puzzle1"></script>
+  <dialog id="museum" aria-labelledby="museumTitle">
+    <div class="dialog-head"><h2 id="museumTitle">我的畫冊</h2>
+      <button type="button" class="plain" id="dismiss" aria-label="關閉" data-icon="close"></button>
+    </div>
+    <div id="shelf"><p>答對一題或合作拼出名畫，就能蓋上收藏章。紀錄只存在這台裝置。</p><div class="album" id="album"></div></div>
+    <figure id="detail" hidden>
+      <img id="large" alt="">
+      <figcaption><span id="artist"></span><a id="origin" target="_blank" rel="noopener noreferrer">作品來源</a>
+      <button id="backAlbum" type="button" class="outline slim">回畫冊</button></figcaption>
+    </figure>
+  </dialog>
+  <script type="module" src="./app.mjs?v=atelier1"></script>
 </body>
 </html>

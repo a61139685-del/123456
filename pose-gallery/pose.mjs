@@ -71,6 +71,8 @@ export class Round {
 
   update(pose, time, works) {
     const point = normalize(pose);
+    if (time-this.lastSample>360) this.anchor=null;
+    this.lastSample=time;
     if (!point) {
       this.anchor = null;
       this.frames.length = 0;
