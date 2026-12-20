@@ -1,8 +1,8 @@
 import { BOSS_ULTIMATE, PLAYER_X } from './game.mjs?v=15';
 import { SPIRITS } from './levels.mjs?v=8';
 import { drawWorld } from './world.mjs?v=15';
-import { avatar } from './sprites.mjs?v=15';
-export { drawCharacterIcon } from './sprites.mjs?v=15';
+import { avatar } from './sprites.mjs?v=16';
+export { drawCharacterIcon, drawPortraitPreview } from './sprites.mjs?v=16';
 import { getCharacter } from './characters.mjs?v=7';
 
 const W = 480, H = 255;
@@ -499,11 +499,6 @@ export class Scene {
     this.g = canvas.getContext('2d', { alpha: false });
     this.g.setTransform(2,0,0,2,0,0);
     this.photo = null;
-    this.photoAspect = 1;
-    new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect;
-      if (width && height) this.photoAspect = (width / height) / (canvas.width / canvas.height);
-    }).observe(canvas);
   }
 
   draw(quest,time,landing,peers=[]) {
@@ -602,7 +597,7 @@ export class Scene {
     }
     if(quest.invincible<=0||mutedMotion.matches||Math.floor(time*12)%2===0){
       avatar(g,player,quest.y/2,{time,run:quest.state==='run'&&!mutedMotion.matches,air:!quest.grounded,boost,
-        smile:quest.inputs.smile,avatarImage:this.photo,photoAspect:this.photoAspect,character:quest.character});
+        smile:quest.inputs.smile,avatarImage:this.photo,character:quest.character});
     }
     const burst = quest.boss?.starBurst;
     if (quest.boss && (!burst || burst.elapsed < .16)) bossArt(g,bossX,145,time,quest.boss);

@@ -109,7 +109,33 @@ function paint(character,pose,blink,smile,flow,photo) {
   if(cat)for(const [x,y] of [[-12,-37],[-4,-39],[4,-38],[13,-36],[-15,-31],[16,-30]]){
     oval(x,y,2,1,dark);box(x-1,y-2,2,2,dark);
   }
-  if(!photo){
+  if(photo){
+    // Coat-specific openings surround the face. Each cheek extends inward
+    // just below eye level, leaving room for the eyebrows and chin.
+    if(monkey){
+      oval(0,-27,13,12,cream);
+      patch(fur,-6,-40,6,-40,0,-36);
+    } else if(fox){
+      oval(0,-28,13,12,light);
+      oval(0,-26,12,11,warm);
+      patch(fur,-6,-40,6,-40,0,-36);
+    } else if(cat){
+      oval(0,-27,13,11,light);
+      oval(0,-24,12,10,warm);
+    } else {
+      oval(0,-27,13,12,shadow);
+      oval(0,-26,12,11,warm);
+    }
+    for(const side of [-1,1]){
+      c.save();c.scale(side,1);
+      if(fox||cat) patch(cream,7,-18,10,-26,17,-28,15,-20);
+      if(cat) patch(dark,11,-30,14,-29,13,-23,11,-21);
+      if(monkey) oval(12,-26,3,5,cream);
+      if(!fox&&!monkey&&!cat) oval(12,-22,4,4,light);
+      box(12,-23,4,2,cat?'#fa985f':'#ff9884');
+      c.restore();
+    }
+  } else {
     for(const x of [-7,10]){
       if(blink) {box(x-3,-29,6,2,ink);box(x-2,-30,4,2,ink);}
       else {
@@ -127,7 +153,7 @@ function paint(character,pose,blink,smile,flow,photo) {
   }
   return canvas;
 }
-export function avatar(g,x,y,{size=1,time=0,run=false,air=false,boost=false,smile=false,avatarImage=null,photoAspect=1,character}={}) {
+export function avatar(g,x,y,{size=1,time=0,run=false,air=false,boost=false,smile=false,avatarImage=null,character}={}) {
   const phase=Math.sin(time*(boost?22:16));
   const hop=run&&!air?-Math.round(Math.abs(phase)*2):0;
   const flow=Math.round(Math.sin(time*6)*1.5);
@@ -145,10 +171,21 @@ export function avatar(g,x,y,{size=1,time=0,run=false,air=false,boost=false,smil
   g.imageSmoothingEnabled=false;
   g.drawImage(sprites.get(key),-52,-60);
   if(avatarImage){
-    const width=27*Math.min(1,1/photoAspect),height=27*Math.min(1,photoAspect);
-    g.beginPath();g.ellipse(0,-29,width/2,height/2,0,0,Math.PI*2);
-    g.strokeStyle='#fff5cd';g.lineWidth=1.5;g.stroke();g.clip();
-    g.imageSmoothingEnabled=true;g.drawImage(avatarImage,-width/2,-29-height/2,width,height);
+    // Match the sprite pixel grid and draw the same transparent image in
+    // the preview and during play. The sprite cache never holds a photo.
+    g.drawImage(avatarImage,-13,-42,26,26);
+    // A few foreground pixels tuck the hairline under the hood.
+    const [fur,light,shadow]=coats[character.id];
+    if(character.id==='fox'||character.id==='monkey'){
+      g.fillStyle=fur;
+      g.fillRect(-4,-42,8,2);g.fillRect(-2,-40,4,1);g.fillRect(-1,-39,2,1);
+    } else if(character.id==='cheetah'){
+      g.fillStyle=dark;
+      g.fillRect(-6,-41,3,2);g.fillRect(2,-42,3,2);
+    } else {
+      g.fillStyle=shadow;g.fillRect(-6,-41,12,1);
+      g.fillStyle=light;g.fillRect(-4,-42,8,1);
+    }
   }
   g.restore();
 }
@@ -156,4 +193,10 @@ export function drawCharacterIcon(canvas,character) {
   const g=canvas.getContext('2d');
   g.clearRect(0,0,canvas.width,canvas.height);
   avatar(g,41,57,{character,smile:true,size:1});
+}
+
+export function drawPortraitPreview(canvas,character,avatarImage) {
+  const g=canvas.getContext('2d');
+  g.clearRect(0,0,canvas.width,canvas.height);
+  avatar(g,180,239,{character,avatarImage,size:4,time:1});
 }

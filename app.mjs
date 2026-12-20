@@ -1,8 +1,8 @@
 import { ACTIONS, SPIRITS, STAGES } from './levels.mjs?v=8';
 import { BOSS_ULTIMATE, COMBO_SECONDS, Quest, ULTIMATE_ENERGY } from './game.mjs?v=15';
-import { Scene, drawCharacterIcon, stagePreview } from './scene.mjs?v=15';
+import { Scene, drawCharacterIcon, drawPortraitPreview, stagePreview } from './scene.mjs?v=16';
 import { CHARACTERS, getCharacter } from './characters.mjs?v=7';
-import { CALIBRATION, FaceCamera, drawPortrait } from './camera.mjs?v=14';
+import { CALIBRATION, FaceCamera, makePortrait } from './camera.mjs?v=16';
 import { Sound } from './audio.mjs?v=15';
 import { OnlineRoom, randomCode } from './multiplayer.mjs?v=7';
 import { Leaderboard, RANK_ID, RANK_NAME } from './leaderboard.mjs?v=10';
@@ -74,6 +74,14 @@ let cameraError = '';
 let photoNote = '';
 let portraitDraft = null;
 let portraitRotation = 0;
+let portraitFine = false;
+function refreshPortrait() {
+  portraitDraft.texture = makePortrait(portraitDraft, portraitRotation, portraitFine);
+  drawPortraitPreview(byId('photo-preview'), character, portraitDraft.texture);
+  for(const option of overlay.querySelectorAll('[data-detail]')) {
+    option.setAttribute('aria-pressed', String((option.dataset.detail==='fine')===portraitFine));
+  }
+}
 let scoreTab = demo ? 'demo' : 'standard';
 let scoreScope = leaderboard.endpoint ? 'public' : 'local';
 let scoreRequest = 0;
@@ -275,20 +283,24 @@ function updateOverlay(force = false) {
         (gestureAction[state] ?? '') + skip,
         recording ? '<progress id="gesture-meter" aria-label="表情記錄進度" max="1" value="0"></progress>' : '');
     } else if (front === 'portrait') {
-      overlay.innerHTML = card('校準完成', `把你的臉借給${character.name}`, '拍照後可以先確認圓形頭像。照片只留在這一次遊戲。<span id="photo-note"></span>',
+      overlay.innerHTML = card('校準完成', `把你的臉借給${character.name}`, '拍照後可以預覽完整造型。照片只留在這一次遊戲。<span id="photo-note"></span>',
         button('拍照', 'capture') + button('使用動物原本的臉', 'play', 'secondary'));
       byId('photo-note').textContent = photoNote;
     } else if (front === 'photo-review') {
-      overlay.innerHTML = card('頭像預覽', '確認圓形頭像', '雙眼若還有一點斜，可以微調角度。',
+      overlay.innerHTML = card('造型預覽', `你的${character.name}造型`, '用表情做成像素臉，或保留照片的五官。',
         button('使用這張開始', 'accept-photo') + button('重拍', 'retake-photo', 'secondary'),
         `<div class="portrait-review">
-          <canvas id="photo-preview" width="144" height="144" role="img" aria-label="裁正後的圓形頭像"></canvas>
+          <canvas id="photo-preview" width="304" height="256" role="img" aria-label="套用照片後的${character.name}造型"></canvas>
+          <div class="portrait-controls" role="group" aria-label="臉部細節">
+            <button type="button" data-action="detail" data-detail="pixel">像素臉</button>
+            <button type="button" data-action="detail" data-detail="fine">照片臉</button>
+          </div>
           <div class="portrait-controls">
             <button type="button" data-action="rotate-photo-left">↶ 向左微調</button>
             <button type="button" data-action="rotate-photo-right">↷ 向右微調</button>
           </div>
         </div>`);
-      drawPortrait(byId('photo-preview'), portraitDraft, portraitRotation);
+      refreshPortrait();
     } else if (quest.state === 'countdown') {
       overlay.innerHTML = '<div id="ready-count" class="ready-count" aria-label="起跑倒數">3</div>';
     } else if (quest.state === 'between') {
@@ -400,7 +412,7 @@ function tryResume() {
   quest.resume();
 }
 
-function playAction(action) {
+function playAction(action, detail) {
   sound.unlock();
   switch (action) {
     case 'camera': selectInput('camera'); break;
@@ -447,10 +459,14 @@ function playAction(action) {
       }
       break;
     }
+    case 'detail':
+      portraitFine = detail==='fine';
+      refreshPortrait();
+      break;
     case 'rotate-photo-left':
     case 'rotate-photo-right':
       portraitRotation += action === 'rotate-photo-left' ? -2 : 2;
-      drawPortrait(byId('photo-preview'), portraitDraft, portraitRotation);
+      refreshPortrait();
       break;
     case 'retake-photo':
       portraitDraft = null;
@@ -458,7 +474,7 @@ function playAction(action) {
       updateOverlay();
       break;
     case 'accept-photo':
-      scene.photo = byId('photo-preview');
+      scene.photo = portraitDraft.texture;
       startGame();
       break;
     case 'play': startGame(); break;
@@ -475,8 +491,8 @@ function playAction(action) {
 }
 
 overlay.addEventListener('click', event => {
-  const action = event.target.closest('[data-action]')?.dataset.action;
-  if (action) playAction(action);
+  const control = event.target.closest('[data-action]');
+  if (control) playAction(control.dataset.action, control.dataset.detail);
 });
 
 function showDialog(kind) {

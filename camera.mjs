@@ -11,16 +11,129 @@ export const CALIBRATION = [
   { key: 'smile', label: '微笑', text: '嘴巴放鬆後，像拍照一樣笑一下。' },
 ];
 
-export function drawPortrait(canvas, photo, adjustment = 0) {
-  const context = canvas.getContext('2d');
-  const scale = canvas.width / photo.size;
-  context.clearRect(0, 0, canvas.width, canvas.height);
-  context.save();
-  context.translate(canvas.width / 2, canvas.height / 2);
-  context.scale(-scale, scale);
-  context.rotate(-photo.roll - adjustment * Math.PI / 180);
-  context.drawImage(photo.frame, -photo.x, -photo.y);
-  context.restore();
+// Face Landmarker outer contour, clockwise from the forehead. Keep only
+// the skin inside it, not the neck, hair or background of the camera frame.
+const CONTOUR = [10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,
+  152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
+
+// Sample a small personal palette and keep the silhouette and expression
+// from the snapshot. Use the same pixel eyes and blush as the animal sprites.
+function stylize(g, image, features, transform) {
+  const data=image.data;
+  const tones=[];
+  for (let i=0;i<data.length;i+=4) if(data[i+3]>215) tones.push(i);
+  if(!tones.length) return;
+  const value=i=>.30*data[i]+.59*data[i+1]+.11*data[i+2];
+  tones.sort((a,b)=>value(a)-value(b));
+  // A range of midtones avoids picking a single lip or shadow pixel.
+  const skin=tones.slice(Math.floor(tones.length*.42),Math.ceil(tones.length*.86));
+  const average=ch=>skin.reduce((sum,i)=>sum+data[i+ch],0)/skin.length;
+  const palette=[average(0)+16,average(1)+11,average(2)+7];
+  for(let i=0;i<data.length;i+=4){
+    if(!data[i+3])continue;
+    const x=i/4%26, y=Math.floor(i/104);
+    const rim=data[i+3]<230;
+    const shade=rim ? -25 : y>=20||x>19 ? -13 : y<=6&&x<15 ? 12 : 0;
+    for(let k=0;k<3;k++) data[i+k]=palette[k]+shade*(k===2 ? .72 : 1);
+    data[i+3]=data[i+3]<64 ? 0 : 255;
+  }
+  g.putImageData(image,0,0);
+  const point=id=>{
+    const p=transform.transformPoint(features[id]);
+    return {x:p.x/4,y:p.y/4};
+  };
+  const box=(x,y,w,h,color)=>{
+    g.fillStyle=color;g.fillRect(Math.round(x),Math.round(y),w,h);
+  };
+  const ink='#2c1938';
+  const mouth=point(13), lower=point(14), left=point(61), right=point(291);
+  const mouthX=Math.max(10,Math.min(16,(mouth.x+lower.x)/2)), mouthY=(mouth.y+lower.y)/2;
+  const smile=mouthY-(left.y+right.y)/2>.25;
+  const open=lower.y-mouth.y>.75;
+  const eyes=[[33,133,159,145,105],[362,263,386,374,334]].map(([a,b,u,l,brow])=>({
+    x:(point(a).x+point(b).x)/2,y:(point(a).y+point(b).y)/2,
+    closed:point(l).y-point(u).y<.52, brow:point(brow).y,
+  })).sort((a,b)=>a.x-b.x);
+  for (const [i,eye] of eyes.entries()){
+    const x=Math.max(7,Math.min(18,eye.x+(i?1:-1)*.65)), y=eye.y;
+    box(x-1,Math.min(eye.brow,y-3),3,1,'#683f43');
+    if(eye.closed) {
+      box(x-1,y,3,1,ink); box(x,y-1,1,1,ink);
+    } else {
+      box(x-1,y-1,3,4,ink);
+      box(x-1,y-1,1,1,'#fffdf1');box(x,y+1,1,1,'#995959');
+    }
+    box(x+(i?1:-3),y+3,3,1,'#ff8a81');
+  }
+  const nose=point(1);
+  box(Math.max(8,Math.min(16,nose.x-1)),nose.y,2,1,'#80322e66');
+  if(open){
+    const h=Math.min(4,Math.max(2,Math.round(lower.y-mouth.y)));
+    box(mouthX-2,mouthY-1,5,h,ink);box(mouthX-1,mouthY+h-2,3,1,'#ff8388');
+    if(smile)box(mouthX-1,mouthY-1,3,1,'#fff8ec');
+  }else{
+    box(mouthX-1,mouthY,3,1,ink);
+    box(mouthX-2,mouthY-(smile?1:0),1,1,ink);
+    box(mouthX+2,mouthY-(smile?1:0),1,1,ink);
+  }
+}
+
+export function makePortrait(photo, adjustment = 0, fine = false) {
+  const { frame, x, y, roll, contour, faceHeight, faceWidth } = photo;
+  const portrait = document.createElement('canvas');
+  const density = fine ? 2 : 1;
+  const pixels = portrait.width = portrait.height = 26 * density;
+  const g = portrait.getContext('2d');
+  // Work at four times the sprite resolution, then sample each pixel once.
+  // This is called only for a new snapshot or a change in the preview.
+  const sample = document.createElement('canvas');
+  sample.width = sample.height = 104;
+  const c = sample.getContext('2d');
+  const scale = Math.min(104 / faceHeight, 92 / faceWidth);
+  c.translate(52,52);
+  c.scale(-scale,scale);
+  c.rotate(-roll - adjustment*Math.PI/180);
+  c.translate(-x,-y);
+  c.drawImage(frame,0,0);
+  // Soften the boundary on the inside of the measured contour. The outer
+  // pixels fade into the character's own fur instead of a circular outline.
+  const mask = document.createElement('canvas');
+  mask.width = mask.height = 104;
+  const m = mask.getContext('2d');
+  const transform=c.getTransform();
+  m.setTransform(transform);
+  for (const inset of [.95,.90,.85,.80]) {
+    m.beginPath();
+    for (const point of contour) m.lineTo(x+(point.x-x)*inset, y+(point.y-y)*inset);
+    m.closePath();
+    m.globalAlpha = inset === .80 ? 1 : .4;
+    m.fill();
+  }
+  c.resetTransform();
+  c.globalCompositeOperation='destination-in';
+  c.drawImage(mask,0,0);
+  g.imageSmoothingQuality='high';
+  g.drawImage(sample,0,0,pixels,pixels);
+  const image=g.getImageData(0,0,pixels,pixels);
+  const data=image.data;
+  // Keep the person's skin tone. Simplify the shading, with a subtle warm
+  // highlight and violet shadows matching the palette of the sprite.
+  if (!fine) {
+    stylize(g,image,photo.features,transform);
+    return portrait;
+  }
+  const step = 6;
+  for(let i=0; i<data.length; i+=4) {
+    if (!data[i+3]) continue;
+    const luma=.299*data[i]+.587*data[i+1]+.114*data[i+2];
+    const light=Math.round(luma/step)*step;
+    const lift=(light-luma)+(light-118)*.08;
+    data[i]=data[i]+lift+7;
+    data[i+1]=data[i+1]+lift+1;
+    data[i+2]=data[i+2]+lift+14-light*.08;
+  }
+  g.putImageData(image,0,0);
+  return portrait;
 }
 
 export class Expressions {
@@ -277,17 +390,27 @@ export class FaceCamera {
       const { x, y } = landmarks[index];
       return { x: cos * x * width + sin * y * height, y: -sin * x * width + cos * y * height };
     });
-    const horizontal = (left.x + right.x) / 2;
+    const limits = CONTOUR.map(i => cos*landmarks[i].x*width + sin*landmarks[i].y*height);
+    const horizontal = (Math.min(...limits) + Math.max(...limits)) / 2;
     const vertical = (top.y + chin.y) / 2;
     const x = cos * horizontal - sin * vertical;
     const y = sin * horizontal + cos * vertical;
-    const faceSpan = Math.max(Math.abs(right.x - left.x), Math.abs(chin.y - top.y));
+    const faceWidth = Math.abs(right.x-left.x);
+    const faceHeight = Math.abs(chin.y-top.y);
+    const faceSpan = Math.max(faceWidth, faceHeight);
+    const contour = CONTOUR.map(index => ({
+      x: landmarks[index].x * width, y: landmarks[index].y * height,
+    }));
     const space = 2 * Math.min(x, y, width - x, height - y);
-    if (space < faceSpan * 1.1) return null;
+    if (space < faceSpan * 1.1 || faceHeight < 40 || faceWidth < 28) return null;
+    const features={};
+    for(const i of [1,13,14,33,61,105,133,145,159,263,291,334,362,374,386]){
+      features[i]={x:landmarks[i].x*width,y:landmarks[i].y*height};
+    }
     const frame = document.createElement('canvas');
     frame.width = width;
     frame.height = height;
     frame.getContext('2d').drawImage(this.photoFrame, 0, 0);
-    return { frame, x, y, roll, size: Math.min(Math.max(55, faceSpan * 1.43), space) };
+    return { frame, x, y, roll, contour, features, faceWidth, faceHeight };
   }
 }
